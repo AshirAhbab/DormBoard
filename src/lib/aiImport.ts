@@ -47,38 +47,62 @@ export const BUILTIN_TEMPLATES: NoteTemplate[] = [
   },
 ];
 
+export const AI_DEMO_NOTE = {
+  id: "note-cs301",
+  boardId: "board-main-dorm",
+  columnId: "todo",
+  order: 0,
+  title: "CS 301 Lab Assignment",
+  emoji: "📚",
+  body: "Submit before **lab check-in** and double-check README screenshots.",
+  color: "yellow",
+  pinStyle: "pin",
+  starred: true,
+  archived: false,
+  dueDate: "2026-12-29T18:00:00+06:00",
+  dueLabel: "Due: Tue, 6 PM",
+  tags: ["#academics", "#room304"],
+  assignee: "Nadia",
+  completionBadge: { emoji: "✅", label: "Submitted" },
+  checklist: [
+    { id: "chk-1", text: "Setup repo", done: true, indent: 0 },
+    { id: "chk-2", text: "Code submission", done: false, indent: 0 },
+    { id: "chk-3", text: "Push final commit", done: false, indent: 1 },
+    { id: "chk-4", text: "Write report", done: false, indent: 0 },
+  ],
+  updatedAt: "2026-12-27T14:00:00+06:00",
+};
+
+export const AI_DEMO_JSON = JSON.stringify({ notes: [AI_DEMO_NOTE] }, null, 2);
+
 export function buildAiPrompt(board: BoardItem): string {
   const columnNames = board.columns.map((c) => c.title).join(", ");
-  return `Convert my notes/tasks below into DormBoard JSON.
-Return ONLY valid JSON inside a \`\`\`json code block matching this schema:
-{
-  "notes": [
-    {
-      "title": "Short clear title",
-      "emoji": "📌",
-      "body": "Optional short markdown note (**bold**, links, bullets)",
-      "color": "yellow | mint | coral | lavender | sky | peach",
-      "pinStyle": "pin | tape | clip",
-      "tags": ["#tag1", "#tag2"],
-      "dueLabel": "Optional readable label like 'Dec 31'",
-      "dueDateISO": "Optional YYYY-MM-DD",
-      "completionBadge": { "emoji": "✅", "label": "Done" },
-      "checklist": [
-        { "text": "Main step", "done": false, "indent": 0 },
-        { "text": "Nested sub-step", "done": false, "indent": 1 }
-      ]
-    }
-  ]
-}
+  return `Convert my rough notes or tasks below into DormBoard JSON.
+Return ONLY valid JSON inside a \`\`\`json code block (you can include 1 or multiple notes inside the "notes" array).
 
-Target board: "${board.name}" (available columns: ${columnNames}).
-Rules:
-- Keep titles concise.
-- Use "indent": 1 for sub-checklist items (never on the very first checklist item).
-- Pick fitting pastel colors from: yellow, mint, coral, lavender, sky, peach.
+Example JSON format:
+\`\`\`json
+${AI_DEMO_JSON}
+\`\`\`
+
+Field guide:
+- "title": short note heading
+- "emoji": optional single emoji (e.g. "📚", "💻", "🚀", "🛒")
+- "body": optional markdown note (**bold**, *italic*, \`code\`, links, "- bullets")
+- "color": one of yellow, mint, coral, lavender, sky, peach, rose, lemon, teal, periwinkle, sand, cream
+- "pinStyle": "pin", "tape", or "clip"
+- "starred": true/false (pins note to top)
+- "dueDate" / "dueDateISO": optional ISO date ("YYYY-MM-DD" or full ISO timestamp)
+- "dueLabel": optional short due badge text (e.g. "Due: Tue, 6 PM")
+- "assignee": optional person/roommate name
+- "tags": array of hashtags (e.g. ["#academics", "#room304"])
+- "completionBadge": optional { "emoji": "✅", "label": "Done" } shown at 100%
+- "checklist": array of { "text": "...", "done": false, "indent": 0 | 1 } (use "indent": 1 for sub-checklist items below a main item)
+
+Target board: "${board.name}" (columns: ${columnNames}).
 
 My rough notes / tasks:
-[PASTE YOUR ROUGH NOTES OR PROMPT HERE]`;
+[PASTE YOUR ROUGH NOTES OR IDEA HERE]`;
 }
 
 function stripCodeFences(raw: string): string {

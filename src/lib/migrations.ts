@@ -25,6 +25,12 @@ const VALID_COLORS = new Set<StickyColor>([
   "lavender",
   "sky",
   "peach",
+  "rose",
+  "lemon",
+  "teal",
+  "periwinkle",
+  "sand",
+  "cream",
 ]);
 
 const VALID_PINS = new Set<PinStyle>(["pin", "tape", "clip"]);
@@ -187,7 +193,14 @@ export function sanitizeNote(
     board.columns.find((c) => c.id === raw.columnId) ?? board.columns[0];
   const rawColor = asString(raw.color, "yellow") as StickyColor;
   const rawPin = asString(raw.pinStyle, "pin") as PinStyle;
-  const rawStatus = asString(raw.status, "active") as NoteStatus;
+  const rawStatus = (
+    raw.archived === true ? "archived" : asString(raw.status, "active")
+  ) as NoteStatus;
+  const dueDateRaw =
+    asString(raw.dueDateISO).trim() || asString(raw.dueDate).trim();
+  const normalizedDueDateISO = dueDateRaw
+    ? dueDateRaw.slice(0, 10)
+    : undefined;
 
   const tags = Array.isArray(raw.tags)
     ? Array.from(
@@ -212,7 +225,7 @@ export function sanitizeNote(
     checklist: sanitizeChecklist(raw.checklist),
     tags,
     dueLabel: asString(raw.dueLabel).trim() || undefined,
-    dueDateISO: asString(raw.dueDateISO).trim() || undefined,
+    dueDateISO: normalizedDueDateISO,
     assignee: asString(raw.assignee).trim() || undefined,
     starred: Boolean(raw.starred),
     locked: Boolean(raw.locked),

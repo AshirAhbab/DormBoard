@@ -4,7 +4,13 @@ export type StickyColor =
   | "coral"
   | "lavender"
   | "sky"
-  | "peach";
+  | "peach"
+  | "rose"
+  | "lemon"
+  | "teal"
+  | "periwinkle"
+  | "sand"
+  | "cream";
 
 export type PinStyle = "pin" | "tape" | "clip";
 

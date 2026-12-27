@@ -448,6 +448,12 @@ export function useDormBoard() {
       lavender: 3,
       sky: 4,
       peach: 5,
+      rose: 6,
+      lemon: 7,
+      teal: 8,
+      periwinkle: 9,
+      sand: 10,
+      cream: 11,
     };
 
     return boardNotes

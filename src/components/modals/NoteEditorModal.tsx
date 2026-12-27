@@ -46,7 +46,38 @@ const BADGE_PRESETS: CompletionBadge[] = [
   { emoji: "⭐", label: "Done" },
 ];
 
-const EMOJI_PRESETS = ["📌", "📚", "🧹", "🍕", "🎒", "🛒", "💻", "📦", "⚡", "📝"];
+const EMOJI_PRESETS = [
+  "📌",
+  "📚",
+  "🧹",
+  "🍕",
+  "🎒",
+  "🛒",
+  "💻",
+  "📦",
+  "⚡",
+  "📝",
+  "🔥",
+  "🚀",
+  "🎯",
+  "⏰",
+  "💡",
+  "✅",
+  "🏆",
+  "💰",
+  "🧪",
+  "🎨",
+  "📱",
+  "🏠",
+  "🛠️",
+  "📅",
+  "🧠",
+  "🎧",
+  "☕",
+  "🏋️",
+  "✈️",
+  "🔒",
+];
 
 function EditorChecklistRow({
   item,
@@ -416,7 +447,7 @@ export function NoteEditorModal({
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Sticky Color
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {STICKY_COLORS.map((c) => (
                   <button
                     key={c.id}

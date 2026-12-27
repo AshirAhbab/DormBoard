@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { evaluateAchievements } from "../achievements";
-import { parseAiNotesJson } from "../aiImport";
+import { AI_DEMO_JSON, parseAiNotesJson } from "../aiImport";
 import { shouldApplyPulledState } from "../cloudSync";
 import { mergeImportedState, migrateToLatestState } from "../migrations";
 import { createInitialEmptyState, createSeedState } from "../seed";
@@ -211,6 +211,12 @@ test("parseAiNotesJson strips markdown code fences and creates sanitized notes",
   assert.equal(parsed[0].title, "AI Generated Plan");
   assert.equal(parsed[0].checklist[1].indent, 1);
   assert.equal(parsed[0].completionBadge?.label, "Launched");
+
+  const demoParsed = parseAiNotesJson(AI_DEMO_JSON, board, board.columns[0].id);
+  assert.equal(demoParsed.length, 1);
+  assert.equal(demoParsed[0].title, "CS 301 Lab Assignment");
+  assert.equal(demoParsed[0].dueDateISO, "2026-12-29");
+  assert.equal(demoParsed[0].assignee, "Nadia");
 });
 
 test("evaluateAchievements unlocks milestones and tracks task progress", () => {

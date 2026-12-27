@@ -614,7 +614,7 @@ export function StickyNoteCard({
                 className="fixed inset-0 z-20"
                 onClick={() => setShowColorPicker(false)}
               />
-              <div className="absolute left-0 bottom-8 z-30 flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
+              <div className="absolute left-0 bottom-8 z-30 flex w-[196px] flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
                 {STICKY_COLORS.map((c) => (
                   <button
                     key={c.id}

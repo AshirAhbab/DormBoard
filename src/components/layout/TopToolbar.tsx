@@ -409,7 +409,7 @@ export function TopToolbar({
         </button>
 
         {/* Quick color dots (Desktop) */}
-        <div className="hidden lg:flex items-center gap-1 pl-1 border-l border-slate-200">
+        <div className="hidden lg:flex items-center gap-1 pl-1 border-l border-slate-200 shrink-0">
           {STICKY_COLORS.map((c) => {
             const active = filters.colors.includes(c.id);
             return (
