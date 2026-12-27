@@ -3,6 +3,7 @@
 import {
   Archive,
   CheckCircle2,
+  Cloud,
   Download,
   Plus,
   Settings2,
@@ -20,13 +21,14 @@ interface DesktopSidebarProps {
   availableTags: { tag: string; count: number }[];
   filters: FilterState;
   storageStats: StorageStats;
+  cloudConnected: boolean;
   archivedCount: number;
   trashedCount: number;
   isReadOnly: boolean;
   onSelectBoard: (boardId: string) => void;
   onOpenBoardManager: () => void;
   onToggleTag: (tag: string) => void;
-  onOpenImportExport: () => void;
+  onOpenImportExport: (tab?: "json" | "cloud") => void;
   onOpenShare: () => void;
   onOpenArchiveTrash: () => void;
 }
@@ -38,6 +40,7 @@ export function DesktopSidebar({
   availableTags,
   filters,
   storageStats,
+  cloudConnected,
   archivedCount,
   trashedCount,
   isReadOnly,
@@ -223,14 +226,28 @@ export function DesktopSidebar({
             {storageStats.formatted}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onOpenImportExport}
-          className="w-full flex items-center justify-center gap-2 rounded-xl border border-slate-300/90 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-xs hover:bg-slate-50 active:scale-[0.99] transition"
-        >
-          <Download className="h-3.5 w-3.5 text-teal-700" />
-          Export / Import Backup
-        </button>
+        <div className="grid grid-cols-1 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onOpenImportExport("json")}
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-slate-300/90 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-xs hover:bg-slate-50 active:scale-[0.99] transition"
+          >
+            <Download className="h-3.5 w-3.5 text-teal-700" />
+            Export / Import Backup
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenImportExport("cloud")}
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white/80 px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-white active:scale-[0.99] transition"
+          >
+            <Cloud
+              className={`h-3.5 w-3.5 ${
+                cloudConnected ? "text-emerald-600" : "text-slate-500"
+              }`}
+            />
+            {cloudConnected ? "Cloud API Connected" : "Connect Storage API"}
+          </button>
+        </div>
       </div>
     </aside>
   );

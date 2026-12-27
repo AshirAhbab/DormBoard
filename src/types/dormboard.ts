@@ -16,6 +16,7 @@ export interface ChecklistItem {
   id: string;
   text: string;
   done: boolean;
+  indent?: 0 | 1;
 }
 
 export interface NoteItem {

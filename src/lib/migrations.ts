@@ -72,14 +72,21 @@ function sanitizeBoard(raw: unknown, idx: number): BoardItem | null {
 
 function sanitizeChecklist(rawChecklist: unknown): ChecklistItem[] {
   if (!Array.isArray(rawChecklist)) return [];
-  return rawChecklist
+  const items = rawChecklist
     .filter(isRecord)
     .map((item) => ({
       id: asString(item.id, createId("chk")),
       text: asString(item.text).trim(),
       done: Boolean(item.done),
+      indent: (item.indent === 1 ? 1 : 0) as 0 | 1,
     }))
     .filter((item) => item.text.length > 0);
+
+  // First item cannot be a sub-checklist since there is no parent above it
+  if (items.length > 0 && items[0].indent === 1) {
+    items[0] = { ...items[0], indent: 0 };
+  }
+  return items;
 }
 
 export function sanitizeNote(

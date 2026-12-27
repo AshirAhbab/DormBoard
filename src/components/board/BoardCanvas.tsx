@@ -42,6 +42,7 @@ interface BoardCanvasProps {
   onQuickAdd: (columnId?: string) => void;
   onClearFilters: () => void;
   onToggleChecklist: (noteId: string, itemId: string) => void;
+  onSetChecklistIndent: (noteId: string, itemId: string, indent: 0 | 1) => void;
   onToggleStar: (noteId: string) => void;
   onChangeColor: (noteId: string, color: StickyColor) => void;
   onEditNote: (note: NoteItem) => void;
@@ -61,6 +62,7 @@ export function BoardCanvas({
   onQuickAdd,
   onClearFilters,
   onToggleChecklist,
+  onSetChecklistIndent,
   onToggleStar,
   onChangeColor,
   onEditNote,
@@ -198,6 +200,7 @@ export function BoardCanvas({
                     showColumnBadge
                     isReadOnly={isReadOnly}
                     onToggleChecklist={onToggleChecklist}
+                    onSetChecklistIndent={onSetChecklistIndent}
                     onToggleStar={onToggleStar}
                     onChangeColor={onChangeColor}
                     onEdit={onEditNote}
@@ -231,6 +234,7 @@ export function BoardCanvas({
                     isReadOnly={isReadOnly}
                     onQuickAdd={(colId) => onQuickAdd(colId)}
                     onToggleChecklist={onToggleChecklist}
+                    onSetChecklistIndent={onSetChecklistIndent}
                     onToggleStar={onToggleStar}
                     onChangeColor={onChangeColor}
                     onEditNote={onEditNote}
@@ -257,6 +261,7 @@ export function BoardCanvas({
                     zoom={zoom}
                     isReadOnly={isReadOnly}
                     onToggleChecklist={onToggleChecklist}
+                    onSetChecklistIndent={onSetChecklistIndent}
                     onToggleStar={onToggleStar}
                     onChangeColor={onChangeColor}
                     onEdit={onEditNote}

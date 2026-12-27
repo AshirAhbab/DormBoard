@@ -57,6 +57,7 @@ export function DormBoardApp() {
     createNote,
     updateNote,
     toggleChecklistItem,
+    setChecklistItemIndent,
     toggleStar,
     archiveNote,
     trashNote,
@@ -66,6 +67,14 @@ export function DormBoardApp() {
     moveNote,
     importBackup,
     resetDemoData,
+    cloudConfig,
+    cloudSyncing,
+    cloudError,
+    updateCloudConfig,
+    disconnectCloudConfig,
+    checkCloudConnection,
+    syncToCloud,
+    restoreFromCloud,
   } = useDormBoard();
 
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
@@ -80,11 +89,17 @@ export function DormBoardApp() {
 
   const [boardManagerOpen, setBoardManagerOpen] = useState(false);
   const [importExportOpen, setImportExportOpen] = useState(false);
+  const [backupTab, setBackupTab] = useState<"json" | "cloud">("json");
   const [shareOpen, setShareOpen] = useState(false);
   const [archiveTrashOpen, setArchiveTrashOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const openBackupModal = (tab: "json" | "cloud" = "json") => {
+    setBackupTab(tab);
+    setImportExportOpen(true);
+  };
 
   const openNewNote = (columnId?: string) => {
     if (isReadOnlySnapshot) return;
@@ -164,13 +179,14 @@ export function DormBoardApp() {
         availableTags={availableTags}
         filters={filters}
         storageStats={storageStats}
+        cloudConnected={Boolean(cloudConfig)}
         archivedCount={archivedNotes.length}
         trashedCount={trashedNotes.length}
         isReadOnly={isReadOnlySnapshot}
         onSelectBoard={setActiveBoard}
         onOpenBoardManager={() => setBoardManagerOpen(true)}
         onToggleTag={handleToggleTagFilter}
-        onOpenImportExport={() => setImportExportOpen(true)}
+        onOpenImportExport={(tab = "json") => openBackupModal(tab)}
         onOpenShare={() => setShareOpen(true)}
         onOpenArchiveTrash={() => setArchiveTrashOpen(true)}
       />
@@ -192,7 +208,7 @@ export function DormBoardApp() {
           visible={storageStats.nearQuota && !quotaBannerDismissed}
           percentUsed={storageStats.percentOfQuota}
           errorMessage={storageError}
-          onExportClick={() => setImportExportOpen(true)}
+          onExportClick={() => openBackupModal("json")}
           onDismiss={dismissQuotaBanner}
         />
 
@@ -220,7 +236,7 @@ export function DormBoardApp() {
           onToggleTag={handleToggleTagFilter}
           onClearFilters={clearFilters}
           onNewNote={() => openNewNote()}
-          onOpenImportExport={() => setImportExportOpen(true)}
+          onOpenImportExport={() => openBackupModal("json")}
           onOpenShare={() => setShareOpen(true)}
           onUndo={undo}
           onZoomChange={setZoom}
@@ -266,6 +282,7 @@ export function DormBoardApp() {
           onQuickAdd={(colId) => openNewNote(colId)}
           onClearFilters={clearFilters}
           onToggleChecklist={toggleChecklistItem}
+          onSetChecklistIndent={setChecklistItemIndent}
           onToggleStar={toggleStar}
           onChangeColor={(noteId, color) => updateNote(noteId, { color })}
           onEditNote={openEditNote}
@@ -283,7 +300,7 @@ export function DormBoardApp() {
           onOpenListsManager={() => setBoardManagerOpen(true)}
           onAddNote={() => openNewNote()}
           onOpenFilter={() => setFilterDrawerOpen(true)}
-          onOpenBackup={() => setImportExportOpen(true)}
+          onOpenBackup={() => openBackupModal("json")}
         />
       </div>
 
@@ -332,13 +349,22 @@ export function DormBoardApp() {
 
       {importExportOpen && (
         <ImportExportModal
-          key={state.notes.length === 0 ? "empty" : "has-notes"}
+          key={`${state.notes.length === 0 ? "empty" : "has-notes"}_${backupTab}`}
           open={importExportOpen}
+          initialTab={backupTab}
           state={state}
           storageStats={storageStats}
+          cloudConfig={cloudConfig}
+          cloudSyncing={cloudSyncing}
+          cloudError={cloudError}
           onClose={() => setImportExportOpen(false)}
           onImport={importBackup}
           onResetDemo={resetDemoData}
+          onSaveCloudConfig={updateCloudConfig}
+          onDisconnectCloud={disconnectCloudConfig}
+          onCheckCloudConnection={checkCloudConnection}
+          onPushToCloud={syncToCloud}
+          onRestoreFromCloud={restoreFromCloud}
         />
       )}
 
@@ -372,7 +398,7 @@ export function DormBoardApp() {
           onEditNote={openEditNote}
           onNewNote={() => openNewNote()}
           onUndo={undo}
-          onOpenImportExport={() => setImportExportOpen(true)}
+          onOpenImportExport={() => openBackupModal("json")}
           onOpenShare={() => setShareOpen(true)}
           onOpenArchiveTrash={() => setArchiveTrashOpen(true)}
         />

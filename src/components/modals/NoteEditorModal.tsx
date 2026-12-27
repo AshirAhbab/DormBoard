@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Star, Trash2, X } from "lucide-react";
+import { CornerDownRight, Plus, Star, Trash2, Undo2, X } from "lucide-react";
+import { useSwipeIndent } from "@/hooks/useSwipeIndent";
 import { STICKY_COLORS, createId, parseTagsInput } from "@/lib/utils";
 import type { NoteDraftInput } from "@/hooks/useDormBoard";
 import type {
@@ -23,6 +24,96 @@ interface NoteEditorModalProps {
 }
 
 const EMOJI_PRESETS = ["📌", "📚", "🧹", "🍕", "🎒", "🛒", "💻", "📦", "⚡", "📝"];
+
+function EditorChecklistRow({
+  item,
+  canIndent,
+  onToggleDone,
+  onChangeText,
+  onChangeIndent,
+  onRemove,
+}: {
+  item: ChecklistItem;
+  canIndent: boolean;
+  onToggleDone: () => void;
+  onChangeText: (text: string) => void;
+  onChangeIndent: (indent: 0 | 1) => void;
+  onRemove: () => void;
+}) {
+  const isIndented = item.indent === 1 && canIndent;
+  const { offsetX, handlers } = useSwipeIndent({
+    canIndent,
+    isIndented,
+    onChangeIndent,
+  });
+
+  return (
+    <div
+      {...handlers}
+      style={
+        offsetX !== 0
+          ? { transform: `translateX(${offsetX}px)` }
+          : undefined
+      }
+      className={`flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 touch-pan-y transition-transform duration-75 ${
+        isIndented ? "ml-6 border-l-4 border-l-teal-600/70 bg-teal-50/25" : ""
+      }`}
+    >
+      <input
+        type="checkbox"
+        checked={item.done}
+        onChange={onToggleDone}
+        className="h-4 w-4 accent-teal-700"
+      />
+      <input
+        type="text"
+        value={item.text}
+        onChange={(e) => onChangeText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Tab" && !e.shiftKey && canIndent) {
+            e.preventDefault();
+            onChangeIndent(1);
+          } else if (e.key === "Tab" && e.shiftKey && isIndented) {
+            e.preventDefault();
+            onChangeIndent(0);
+          }
+        }}
+        className="flex-1 bg-transparent text-xs text-slate-900 focus:outline-none"
+      />
+      {canIndent && (
+        <button
+          type="button"
+          onClick={() => onChangeIndent(isIndented ? 0 : 1)}
+          title={
+            isIndented
+              ? "Swipe left or Shift+Tab to make main item"
+              : "Swipe right or Tab to make sub-checklist"
+          }
+          aria-label={isIndented ? "Promote to main checklist" : "Nest as sub-checklist"}
+          className={`rounded p-1 transition ${
+            isIndented
+              ? "text-teal-700 bg-teal-50 hover:bg-teal-100"
+              : "text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          }`}
+        >
+          {isIndented ? (
+            <Undo2 className="h-3.5 w-3.5" />
+          ) : (
+            <CornerDownRight className="h-3.5 w-3.5" />
+          )}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label="Remove item"
+        className="rounded p-1 text-slate-400 hover:text-rose-600"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
 
 export function NoteEditorModal({
   open,
@@ -50,7 +141,17 @@ export function NoteEditorModal({
     editingNote?.checklist ?? []
   );
   const [newCheckItem, setNewCheckItem] = useState("");
+  const [newCheckIndent, setNewCheckIndent] = useState<0 | 1>(0);
   const [error, setError] = useState<string | null>(null);
+
+  const canNewItemBeSub = checklist.length > 0;
+  const effectiveNewIndent: 0 | 1 = canNewItemBeSub ? newCheckIndent : 0;
+
+  const { offsetX: newOffsetX, handlers: newSwipeHandlers } = useSwipeIndent({
+    canIndent: canNewItemBeSub,
+    isIndented: effectiveNewIndent === 1,
+    onChangeIndent: setNewCheckIndent,
+  });
 
   if (!open) return null;
 
@@ -59,7 +160,12 @@ export function NoteEditorModal({
     if (!trimmed) return;
     setChecklist((prev) => [
       ...prev,
-      { id: createId("chk"), text: trimmed, done: false },
+      {
+        id: createId("chk"),
+        text: trimmed,
+        done: false,
+        indent: prev.length > 0 ? effectiveNewIndent : 0,
+      },
     ]);
     setNewCheckItem("");
   };
@@ -74,7 +180,12 @@ export function NoteEditorModal({
     const pendingChecklist = newCheckItem.trim()
       ? [
           ...checklist,
-          { id: createId("chk"), text: newCheckItem.trim(), done: false },
+          {
+            id: createId("chk"),
+            text: newCheckItem.trim(),
+            done: false,
+            indent: checklist.length > 0 ? effectiveNewIndent : (0 as const),
+          },
         ]
       : checklist;
 
@@ -281,54 +392,65 @@ export function NoteEditorModal({
 
           {/* Checklist Builder */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Checklist Items
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="text-xs font-semibold text-slate-700">
+                Checklist Items
+              </label>
+              <span className="text-[10px] text-slate-500">
+                Swipe → (or Tab) below first item for sub-checklist
+              </span>
+            </div>
             <div className="space-y-1.5">
-              {checklist.map((item) => (
-                <div
+              {checklist.map((item, idx) => (
+                <EditorChecklistRow
                   key={item.id}
-                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5"
-                >
-                  <input
-                    type="checkbox"
-                    checked={item.done}
-                    onChange={() =>
-                      setChecklist((prev) =>
-                        prev.map((c) =>
-                          c.id === item.id ? { ...c, done: !c.done } : c
-                        )
+                  item={item}
+                  canIndent={idx > 0}
+                  onToggleDone={() =>
+                    setChecklist((prev) =>
+                      prev.map((c) =>
+                        c.id === item.id ? { ...c, done: !c.done } : c
                       )
-                    }
-                    className="h-4 w-4 accent-teal-700"
-                  />
-                  <input
-                    type="text"
-                    value={item.text}
-                    onChange={(e) =>
-                      setChecklist((prev) =>
-                        prev.map((c) =>
-                          c.id === item.id ? { ...c, text: e.target.value } : c
-                        )
+                    )
+                  }
+                  onChangeText={(text) =>
+                    setChecklist((prev) =>
+                      prev.map((c) =>
+                        c.id === item.id ? { ...c, text } : c
                       )
-                    }
-                    className="flex-1 bg-transparent text-xs text-slate-900 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setChecklist((prev) =>
-                        prev.filter((c) => c.id !== item.id)
+                    )
+                  }
+                  onChangeIndent={(indent) =>
+                    setChecklist((prev) =>
+                      prev.map((c, i) =>
+                        c.id === item.id
+                          ? { ...c, indent: i === 0 ? 0 : indent }
+                          : c
                       )
-                    }
-                    aria-label="Remove item"
-                    className="rounded p-1 text-slate-400 hover:text-rose-600"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                    )
+                  }
+                  onRemove={() =>
+                    setChecklist((prev) => {
+                      const next = prev.filter((c) => c.id !== item.id);
+                      if (next.length > 0 && next[0].indent === 1) {
+                        next[0] = { ...next[0], indent: 0 };
+                      }
+                      return next;
+                    })
+                  }
+                />
               ))}
-              <div className="flex gap-2">
+              <div
+                {...newSwipeHandlers}
+                style={
+                  newOffsetX !== 0
+                    ? { transform: `translateX(${newOffsetX}px)` }
+                    : undefined
+                }
+                className={`flex gap-2 touch-pan-y transition-transform duration-75 ${
+                  effectiveNewIndent === 1 ? "pl-6" : ""
+                }`}
+              >
                 <input
                   type="text"
                   value={newCheckItem}
@@ -337,11 +459,41 @@ export function NoteEditorModal({
                     if (e.key === "Enter") {
                       e.preventDefault();
                       handleAddChecklistItem();
+                    } else if (e.key === "Tab" && !e.shiftKey && canNewItemBeSub) {
+                      e.preventDefault();
+                      setNewCheckIndent(1);
+                    } else if (e.key === "Tab" && e.shiftKey && effectiveNewIndent === 1) {
+                      e.preventDefault();
+                      setNewCheckIndent(0);
                     }
                   }}
-                  placeholder="Add checklist task..."
+                  placeholder={
+                    effectiveNewIndent === 1
+                      ? "Add sub-checklist item..."
+                      : "Add checklist task..."
+                  }
                   className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
                 />
+                {canNewItemBeSub && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewCheckIndent((v) => (v === 1 ? 0 : 1))
+                    }
+                    title={
+                      effectiveNewIndent === 1
+                        ? "Make main checklist item"
+                        : "Make sub-checklist item"
+                    }
+                    className={`rounded-xl border px-2 py-1.5 text-xs transition ${
+                      effectiveNewIndent === 1
+                        ? "border-teal-600 bg-teal-50 text-teal-800"
+                        : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                    }`}
+                  >
+                    <CornerDownRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleAddChecklistItem}

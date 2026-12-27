@@ -1,6 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  clearCloudSyncConfig,
+  loadCloudSyncConfig,
+  pullStateFromCloud,
+  pushStateToCloud,
+  saveCloudSyncConfig,
+  testCloudConnection,
+  type CloudConnectionStatus,
+  type CloudSyncConfig,
+} from "@/lib/cloudSync";
 import { mergeImportedState, migrateToLatestState } from "@/lib/migrations";
 import { createInitialEmptyState } from "@/lib/seed";
 import { decodeBoardSnapshot, SHARE_HASH_PREFIX } from "@/lib/share";
@@ -14,6 +24,7 @@ import { createId } from "@/lib/utils";
 import type {
   BoardItem,
   BoardViewMode,
+  ChecklistItem,
   DormBoardStateV1,
   FilterState,
   NoteItem,
@@ -38,7 +49,7 @@ export interface NoteDraftInput {
   body?: string;
   color: StickyColor;
   pinStyle: PinStyle;
-  checklist: { id: string; text: string; done: boolean }[];
+  checklist: ChecklistItem[];
   tags: string[];
   dueLabel?: string;
   dueDateISO?: string;
@@ -62,6 +73,11 @@ export function useDormBoard() {
   const [sharedSnapshot, setSharedSnapshot] =
     useState<SharedSnapshotPayload | null>(null);
   const [quotaBannerDismissed, setQuotaBannerDismissed] = useState(false);
+  const [cloudConfig, setCloudConfig] = useState<CloudSyncConfig | null>(null);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const skipNextAutoSyncRef = useRef(false);
+  const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [filters, setFilters] = useState<FilterState>({
     search: "",
@@ -122,6 +138,7 @@ export function useDormBoard() {
     };
 
     inspectHash();
+    setCloudConfig(loadCloudSyncConfig());
     setIsHydrated(true);
 
     const onHashChange = () => inspectHash();
@@ -150,7 +167,9 @@ export function useDormBoard() {
     };
   }, [showToast]);
 
-  // Debounced persistence after hydration
+  const isReadOnlySnapshot = sharedSnapshot !== null;
+
+  // Debounced persistence after hydration (plus optional BYOS auto-sync)
   useEffect(() => {
     if (!isHydrated) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -160,12 +179,38 @@ export function useDormBoard() {
       setStorageError(res.ok ? null : res.error ?? null);
     }, 220);
 
+    if (cloudConfig?.autoSync && !isReadOnlySnapshot) {
+      if (skipNextAutoSyncRef.current) {
+        skipNextAutoSyncRef.current = false;
+      } else {
+        if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = setTimeout(() => {
+          pushStateToCloud(cloudConfig, latestStateRef.current)
+            .then(() => {
+              const updated: CloudSyncConfig = {
+                ...cloudConfig,
+                lastSyncedAt: new Date().toISOString(),
+              };
+              saveCloudSyncConfig(updated);
+              setCloudConfig(updated);
+              setCloudError(null);
+            })
+            .catch((err) => {
+              setCloudError(
+                err instanceof Error ? err.message : "Auto-sync failed."
+              );
+            });
+        }, 1200);
+      }
+    }
+
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
     };
-  }, [state, isHydrated]);
+  }, [state, isHydrated, cloudConfig, isReadOnlySnapshot]);
 
-  // Flush pending debounced save on page hide/unload
+  // Flush pending debounced local & cloud saves on page hide/unload
   useEffect(() => {
     if (!isHydrated) return;
     const flush = () => {
@@ -174,10 +219,21 @@ export function useDormBoard() {
         saveTimerRef.current = null;
         saveDormBoardState(latestStateRef.current);
       }
+      if (autoSyncTimerRef.current && cloudConfig?.autoSync && !isReadOnlySnapshot) {
+        clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+        void pushStateToCloud(cloudConfig, latestStateRef.current, {
+          keepalive: true,
+        }).catch(() => {});
+      }
     };
     window.addEventListener("beforeunload", flush);
-    return () => window.removeEventListener("beforeunload", flush);
-  }, [isHydrated]);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("beforeunload", flush);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [isHydrated, cloudConfig, isReadOnlySnapshot]);
 
   const commitState = useCallback(
     (
@@ -213,7 +269,6 @@ export function useDormBoard() {
   }, [showToast]);
 
   // Active board (switches cleanly to shared read-only snapshot if viewing #board=...)
-  const isReadOnlySnapshot = sharedSnapshot !== null;
 
   const activeBoard: BoardItem = useMemo(() => {
     if (sharedSnapshot) return sharedSnapshot.board;
@@ -509,6 +564,26 @@ export function useDormBoard() {
     [commitState, isReadOnlySnapshot]
   );
 
+  const setChecklistItemIndent = useCallback(
+    (noteId: string, itemId: string, indent: 0 | 1) => {
+      if (isReadOnlySnapshot) return;
+      const now = new Date().toISOString();
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) => {
+          if (n.id !== noteId) return n;
+          const idx = n.checklist.findIndex((c) => c.id === itemId);
+          if (idx <= 0 && indent === 1) return n;
+          const nextChecklist = n.checklist.map((c, i) =>
+            c.id === itemId ? { ...c, indent: i === 0 ? 0 : indent } : c
+          );
+          return { ...n, updatedAt: now, checklist: nextChecklist };
+        }),
+      }));
+    },
+    [commitState, isReadOnlySnapshot]
+  );
+
   const toggleStar = useCallback(
     (noteId: string) => {
       if (isReadOnlySnapshot) return;
@@ -739,6 +814,123 @@ export function useDormBoard() {
     showToast(`Saved "${copiedBoard.name}" locally.`, "success");
   }, [commitState, exitSharedSnapshot, sharedSnapshot, showToast]);
 
+  const updateCloudConfig = useCallback((config: CloudSyncConfig) => {
+    saveCloudSyncConfig(config);
+    setCloudConfig(config);
+    setCloudError(null);
+  }, []);
+
+  const disconnectCloudConfig = useCallback(() => {
+    clearCloudSyncConfig();
+    setCloudConfig(null);
+    setCloudError(null);
+    showToast("Disconnected cloud API key from this browser.", "info");
+  }, [showToast]);
+
+  const checkCloudConnection = useCallback(
+    async (overrideConfig?: CloudSyncConfig): Promise<CloudConnectionStatus> => {
+      const target = overrideConfig ?? cloudConfig;
+      if (!target) {
+        throw new Error("No cloud API configuration provided.");
+      }
+      setCloudSyncing(true);
+      setCloudError(null);
+      try {
+        return await testCloudConnection(target);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Connection check failed.";
+        setCloudError(msg);
+        throw err;
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [cloudConfig]
+  );
+
+  const syncToCloud = useCallback(
+    async (overrideConfig?: CloudSyncConfig) => {
+      const target = overrideConfig ?? cloudConfig;
+      if (!target) return;
+      setCloudSyncing(true);
+      setCloudError(null);
+      try {
+        await pushStateToCloud(target, latestStateRef.current);
+        const updated: CloudSyncConfig = {
+          ...target,
+          lastSyncedAt: new Date().toISOString(),
+        };
+        saveCloudSyncConfig(updated);
+        setCloudConfig(updated);
+        showToast("Saved entire workspace to your cloud storage API.", "success");
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Failed to save to cloud API.";
+        setCloudError(msg);
+        showToast(msg, "error");
+        throw err;
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [cloudConfig, showToast]
+  );
+
+  const restoreFromCloud = useCallback(
+    async (overrideConfig?: CloudSyncConfig, mode: "replace" | "merge" = "replace") => {
+      const target = overrideConfig ?? cloudConfig;
+      if (!target) return;
+      setCloudSyncing(true);
+      setCloudError(null);
+      try {
+        const remoteState = await pullStateFromCloud(target);
+        const nextState =
+          mode === "replace"
+            ? { ...remoteState, lastModified: new Date().toISOString() }
+            : mergeImportedState(latestStateRef.current, remoteState);
+
+        if (sharedSnapshot) {
+          window.history.replaceState(
+            null,
+            "",
+            window.location.pathname + window.location.search
+          );
+          setSharedSnapshot(null);
+        }
+
+        skipNextAutoSyncRef.current = true;
+        setFilters({ search: "", starredOnly: false, colors: [], tags: [] });
+        commitState(() => nextState);
+
+        const res = saveDormBoardState(nextState);
+        setStorageStats(res.stats);
+        setStorageError(res.ok ? null : res.error ?? null);
+
+        const updated: CloudSyncConfig = {
+          ...target,
+          lastSyncedAt: new Date().toISOString(),
+        };
+        saveCloudSyncConfig(updated);
+        setCloudConfig(updated);
+
+        showToast(
+          `Restored ${nextState.boards.length} board(s) and ${nextState.notes.length} note(s) from your storage.`,
+          "success"
+        );
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Failed to restore from cloud API.";
+        setCloudError(msg);
+        showToast(msg, "error");
+        throw err;
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [cloudConfig, commitState, sharedSnapshot, showToast]
+  );
+
   return {
     state,
     isHydrated,
@@ -773,6 +965,7 @@ export function useDormBoard() {
     createNote,
     updateNote,
     toggleChecklistItem,
+    setChecklistItemIndent,
     toggleStar,
     archiveNote,
     trashNote,
@@ -782,5 +975,13 @@ export function useDormBoard() {
     moveNote,
     importBackup,
     resetDemoData,
+    cloudConfig,
+    cloudSyncing,
+    cloudError,
+    updateCloudConfig,
+    disconnectCloudConfig,
+    checkCloudConnection,
+    syncToCloud,
+    restoreFromCloud,
   };
 }

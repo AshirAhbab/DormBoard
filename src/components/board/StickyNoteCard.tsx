@@ -7,6 +7,7 @@ import {
   Archive,
   CalendarClock,
   Check,
+  CornerDownRight,
   GripVertical,
   MoreHorizontal,
   MoveRight,
@@ -15,10 +16,17 @@ import {
   Pencil,
   Star,
   Trash2,
+  Undo2,
   User,
 } from "lucide-react";
+import { useSwipeIndent } from "@/hooks/useSwipeIndent";
 import { STICKY_COLORS, formatDueSummary } from "@/lib/utils";
-import type { ColumnItem, NoteItem, StickyColor } from "@/types/dormboard";
+import type {
+  ChecklistItem,
+  ColumnItem,
+  NoteItem,
+  StickyColor,
+} from "@/types/dormboard";
 
 interface StickyNoteCardProps {
   note: NoteItem;
@@ -27,12 +35,119 @@ interface StickyNoteCardProps {
   isReadOnly?: boolean;
   zoom?: number;
   onToggleChecklist: (noteId: string, itemId: string) => void;
+  onSetChecklistIndent: (noteId: string, itemId: string, indent: 0 | 1) => void;
   onToggleStar: (noteId: string) => void;
   onChangeColor: (noteId: string, color: StickyColor) => void;
   onEdit: (note: NoteItem) => void;
   onMoveToColumn: (noteId: string, columnId: string) => void;
   onArchive: (noteId: string) => void;
   onTrash: (noteId: string) => void;
+}
+
+function CardChecklistRow({
+  item,
+  canIndent,
+  compact,
+  isReadOnly,
+  onToggle,
+  onChangeIndent,
+}: {
+  item: ChecklistItem;
+  canIndent: boolean;
+  compact: boolean;
+  isReadOnly: boolean;
+  onToggle: () => void;
+  onChangeIndent: (indent: 0 | 1) => void;
+}) {
+  const isIndented = item.indent === 1 && canIndent;
+  const { offsetX, wasRecentSwipe, handlers } = useSwipeIndent({
+    canIndent,
+    isIndented,
+    disabled: isReadOnly,
+    onChangeIndent,
+  });
+
+  return (
+    <li
+      {...handlers}
+      style={
+        offsetX !== 0
+          ? { transform: `translateX(${offsetX}px)` }
+          : undefined
+      }
+      className={`group/chk relative flex items-start justify-between gap-1.5 touch-pan-y select-none transition-transform duration-75 ${
+        isIndented
+          ? "ml-5 pl-2.5 border-l-2 border-slate-900/15"
+          : ""
+      }`}
+    >
+      <label
+        className={`flex items-start gap-2 flex-1 min-w-0 ${
+          isReadOnly ? "cursor-default" : "cursor-pointer"
+        }`}
+      >
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={item.done}
+          disabled={isReadOnly}
+          onClick={() => {
+            if (wasRecentSwipe()) return;
+            onToggle();
+          }}
+          className={`mt-0.5 flex shrink-0 items-center justify-center rounded border transition active:scale-90 ${
+            isIndented ? "h-3.5 w-3.5" : "h-4 w-4"
+          } ${
+            item.done
+              ? "border-teal-700 bg-teal-700 text-white"
+              : "border-slate-700/50 bg-white/75 hover:border-slate-900"
+          }`}
+        >
+          {item.done && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+        </button>
+        <span
+          onClick={() => {
+            if (isReadOnly || wasRecentSwipe()) return;
+            onToggle();
+          }}
+          className={`leading-snug break-words ${
+            compact || isIndented ? "text-[11px]" : "text-xs"
+          } ${
+            item.done
+              ? "line-through text-slate-600"
+              : "text-slate-900 font-medium"
+          }`}
+        >
+          {item.text}
+        </span>
+      </label>
+
+      {!isReadOnly && canIndent && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChangeIndent(isIndented ? 0 : 1);
+          }}
+          title={
+            isIndented
+              ? "Swipe left or click to promote to main checklist"
+              : "Swipe right or click to nest as sub-checklist"
+          }
+          aria-label={
+            isIndented ? "Promote to main checklist" : "Nest as sub-checklist"
+          }
+          className="opacity-0 group-hover/chk:opacity-100 focus:opacity-100 shrink-0 rounded p-0.5 text-slate-600/80 hover:bg-black/10 hover:text-slate-900 transition"
+        >
+          {isIndented ? (
+            <Undo2 className="h-3 w-3" />
+          ) : (
+            <CornerDownRight className="h-3 w-3" />
+          )}
+        </button>
+      )}
+    </li>
+  );
 }
 
 export function StickyNoteCard({
@@ -42,6 +157,7 @@ export function StickyNoteCard({
   isReadOnly = false,
   zoom = 1,
   onToggleChecklist,
+  onSetChecklistIndent,
   onToggleStar,
   onChangeColor,
   onEdit,
@@ -174,44 +290,21 @@ export function StickyNoteCard({
         </p>
       )}
 
-      {/* Interactive Checklist */}
+      {/* Interactive Checklist (supports left-to-right swipe to nest sub-checklist) */}
       {note.checklist.length > 0 && (
         <ul className="mt-2.5 space-y-1.5">
-          {note.checklist.map((item) => (
-            <li key={item.id}>
-              <label
-                className={`flex items-start gap-2 select-none ${
-                  isReadOnly ? "cursor-default" : "cursor-pointer"
-                }`}
-              >
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={item.done}
-                  disabled={isReadOnly}
-                  onClick={() => onToggleChecklist(note.id, item.id)}
-                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition active:scale-90 ${
-                    item.done
-                      ? "border-teal-700 bg-teal-700 text-white"
-                      : "border-slate-700/50 bg-white/75 hover:border-slate-900"
-                  }`}
-                >
-                  {item.done && <Check className="h-3 w-3 stroke-[3]" />}
-                </button>
-                <span
-                  onClick={() => !isReadOnly && onToggleChecklist(note.id, item.id)}
-                  className={`leading-snug break-words ${
-                    compact ? "text-[11px]" : "text-xs"
-                  } ${
-                    item.done
-                      ? "line-through text-slate-600"
-                      : "text-slate-900 font-medium"
-                  }`}
-                >
-                  {item.text}
-                </span>
-              </label>
-            </li>
+          {note.checklist.map((item, idx) => (
+            <CardChecklistRow
+              key={item.id}
+              item={item}
+              canIndent={idx > 0}
+              compact={compact}
+              isReadOnly={isReadOnly}
+              onToggle={() => onToggleChecklist(note.id, item.id)}
+              onChangeIndent={(indent) =>
+                onSetChecklistIndent(note.id, item.id, indent)
+              }
+            />
           ))}
         </ul>
       )}

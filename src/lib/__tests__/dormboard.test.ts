@@ -32,7 +32,8 @@ test("migrateToLatestState migrates unversioned v0 payload and sanitizes tags/co
         color: "neon-pink",
         tags: ["Room304", "#Errands", "room304"],
         checklist: [
-          { text: "Dish soap", done: true },
+          { text: "Dish soap", done: true, indent: 1 },
+          { text: "Sponge", done: true, indent: 1 },
           { text: "   ", done: false },
         ],
       },
@@ -44,7 +45,10 @@ test("migrateToLatestState migrates unversioned v0 payload and sanitizes tags/co
   assert.equal(migrated.notes[0].columnId, "c1");
   assert.equal(migrated.notes[0].color, "yellow");
   assert.deepEqual(migrated.notes[0].tags, ["#room304", "#errands"]);
-  assert.equal(migrated.notes[0].checklist.length, 1);
+  assert.equal(migrated.notes[0].checklist.length, 2);
+  // First item cannot be indented, second preserves sub-checklist indent
+  assert.equal(migrated.notes[0].checklist[0].indent, 0);
+  assert.equal(migrated.notes[0].checklist[1].indent, 1);
 });
 
 test("migrateToLatestState rejects future versions and non-object inputs", () => {
