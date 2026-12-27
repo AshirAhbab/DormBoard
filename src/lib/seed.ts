@@ -2,6 +2,33 @@ import type { DormBoardStateV1 } from "@/types/dormboard";
 
 const NOW = "2026-12-27T09:00:00.000Z";
 
+export function createInitialEmptyState(): DormBoardStateV1 {
+  const now = new Date().toISOString();
+  return {
+    version: 1,
+    activeBoardId: "board_main",
+    zoom: 1,
+    lastModified: now,
+    boards: [
+      {
+        id: "board_main",
+        name: "Main Board",
+        icon: "📌",
+        subtitle: "Local Workspace",
+        viewMode: "columns",
+        createdAt: now,
+        updatedAt: now,
+        columns: [
+          { id: "col_todo", title: "To Do", order: 0 },
+          { id: "col_progress", title: "In Progress", order: 1 },
+          { id: "col_review", title: "Review", order: 2 },
+        ],
+      },
+    ],
+    notes: [],
+  };
+}
+
 export function createSeedState(): DormBoardStateV1 {
   return {
     version: 1,

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mergeImportedState, migrateToLatestState } from "@/lib/migrations";
-import { createSeedState } from "@/lib/seed";
+import { createInitialEmptyState } from "@/lib/seed";
 import { decodeBoardSnapshot, SHARE_HASH_PREFIX } from "@/lib/share";
 import {
   calculateStorageStats,
@@ -49,10 +49,12 @@ export interface NoteDraftInput {
 const MAX_UNDO_STACK = 25;
 
 export function useDormBoard() {
-  const [state, setState] = useState<DormBoardStateV1>(() => createSeedState());
+  const [state, setState] = useState<DormBoardStateV1>(() =>
+    createInitialEmptyState()
+  );
   const [isHydrated, setIsHydrated] = useState(false);
   const [storageStats, setStorageStats] = useState<StorageStats>(() =>
-    calculateStorageStats(JSON.stringify(createSeedState()))
+    calculateStorageStats(JSON.stringify(createInitialEmptyState()))
   );
   const [storageError, setStorageError] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<DormBoardStateV1[]>([]);
@@ -654,10 +656,10 @@ export function useDormBoard() {
   );
 
   const resetDemoData = useCallback(() => {
-    const seed = createSeedState();
-    commitState(() => seed);
+    const empty = createInitialEmptyState();
+    commitState(() => empty);
     setFilters({ search: "", starredOnly: false, colors: [], tags: [] });
-    showToast("Demo boards restored.", "info", true);
+    showToast("Cleared all notes and reset to a fresh board.", "info", true);
   }, [commitState, showToast]);
 
   const exitSharedSnapshot = useCallback(() => {

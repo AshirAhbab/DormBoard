@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mergeImportedState, migrateToLatestState } from "../migrations";
-import { createSeedState } from "../seed";
+import { createInitialEmptyState, createSeedState } from "../seed";
 import { decodeBoardSnapshot, encodeBoardSnapshot } from "../share";
 import { calculateStorageStats } from "../storage";
 import { parseTagsInput } from "../utils";
+
+test("createInitialEmptyState starts with zero notes and one clean board", () => {
+  const empty = createInitialEmptyState();
+  assert.equal(empty.version, 1);
+  assert.equal(empty.boards.length, 1);
+  assert.equal(empty.notes.length, 0);
+  assert.equal(empty.activeBoardId, empty.boards[0].id);
+});
 
 test("migrateToLatestState migrates unversioned v0 payload and sanitizes tags/colors", () => {
   const migrated = migrateToLatestState({

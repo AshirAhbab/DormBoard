@@ -1,5 +1,5 @@
 import { migrateToLatestState } from "@/lib/migrations";
-import { createSeedState } from "@/lib/seed";
+import { createInitialEmptyState } from "@/lib/seed";
 import { formatBytes, getUtf16ByteSize } from "@/lib/utils";
 import type { DormBoardStateV1, StorageStats } from "@/types/dormboard";
 
@@ -32,10 +32,10 @@ export function loadDormBoardState(): {
   recoveredFromError?: string;
 } {
   if (typeof window === "undefined") {
-    const seed = createSeedState();
+    const empty = createInitialEmptyState();
     return {
-      state: seed,
-      stats: calculateStorageStats(JSON.stringify(seed)),
+      state: empty,
+      stats: calculateStorageStats(JSON.stringify(empty)),
     };
   }
 
@@ -52,11 +52,11 @@ export function loadDormBoardState(): {
     }
 
     if (!raw) {
-      const seed = createSeedState();
-      const serialized = JSON.stringify(seed);
+      const empty = createInitialEmptyState();
+      const serialized = JSON.stringify(empty);
       saveDormBoardRaw(serialized);
       return {
-        state: seed,
+        state: empty,
         stats: calculateStorageStats(serialized),
       };
     }
@@ -69,10 +69,10 @@ export function loadDormBoardState(): {
       stats: calculateStorageStats(serialized),
     };
   } catch (error) {
-    const seed = createSeedState();
-    const serialized = JSON.stringify(seed);
+    const empty = createInitialEmptyState();
+    const serialized = JSON.stringify(empty);
     return {
-      state: seed,
+      state: empty,
       stats: calculateStorageStats(serialized),
       recoveredFromError:
         error instanceof Error

@@ -1,4 +1,4 @@
-import { createSeedState } from "@/lib/seed";
+import { createInitialEmptyState } from "@/lib/seed";
 import { createId, normalizeTag } from "@/lib/utils";
 import type {
   BoardItem,
@@ -159,8 +159,8 @@ export function migrateToLatestState(raw: unknown): DormBoardStateV1 {
   }
 
   if (boards.length === 0) {
-    const seed = createSeedState();
-    boards = [seed.boards[0]];
+    const empty = createInitialEmptyState();
+    boards = [empty.boards[0]];
   }
 
   const rawNotes = Array.isArray(raw.notes) ? raw.notes : [];

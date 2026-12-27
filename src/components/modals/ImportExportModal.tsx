@@ -199,14 +199,14 @@ export function ImportExportModal({
             </div>
           </div>
 
-          {/* Reset Demo Data */}
+          {/* Clear All / Start Fresh */}
           <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 flex items-center justify-between gap-3">
             <div>
               <h3 className="text-xs font-bold text-amber-950">
-                Reset Demo Data
+                Clear All Data
               </h3>
               <p className="text-[11px] text-amber-900/80">
-                Restore the sample Dorm 304 boards (you can Undo right after).
+                Remove all boards and notes to start with a clean empty board (you can Undo right after).
               </p>
             </div>
             {confirmReset ? (
@@ -219,7 +219,7 @@ export function ImportExportModal({
                 }}
                 className="shrink-0 rounded-xl bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800"
               >
-                Confirm Reset
+                Confirm Clear
               </button>
             ) : (
               <button
@@ -228,7 +228,7 @@ export function ImportExportModal({
                 className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Reset Demo Data
+                Reset to Empty
               </button>
             )}
           </div>
