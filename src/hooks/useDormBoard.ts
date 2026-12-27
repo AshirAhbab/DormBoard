@@ -59,6 +59,10 @@ export interface NoteDraftInput {
 
 const MAX_UNDO_STACK = 25;
 
+function getContentSyncSignature(state: DormBoardStateV1): string {
+  return JSON.stringify({ boards: state.boards, notes: state.notes });
+}
+
 export function useDormBoard() {
   const [state, setState] = useState<DormBoardStateV1>(() =>
     createInitialEmptyState()
@@ -76,7 +80,9 @@ export function useDormBoard() {
   const [cloudConfig, setCloudConfig] = useState<CloudSyncConfig | null>(null);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
-  const skipNextAutoSyncRef = useRef(false);
+  const cloudConfigRef = useRef<CloudSyncConfig | null>(null);
+  cloudConfigRef.current = cloudConfig;
+  const lastSyncedSignatureRef = useRef<string | null>(null);
   const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [filters, setFilters] = useState<FilterState>({
@@ -138,6 +144,7 @@ export function useDormBoard() {
     };
 
     inspectHash();
+    lastSyncedSignatureRef.current = getContentSyncSignature(loaded.state);
     setCloudConfig(loadCloudSyncConfig());
     setIsHydrated(true);
 
@@ -145,6 +152,7 @@ export function useDormBoard() {
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || (event.key === STORAGE_KEY && event.newValue === null)) {
         const empty = createInitialEmptyState();
+        lastSyncedSignatureRef.current = getContentSyncSignature(empty);
         setState(empty);
         setStorageStats(calculateStorageStats(JSON.stringify(empty)));
         return;
@@ -152,6 +160,7 @@ export function useDormBoard() {
       if (event.key !== STORAGE_KEY || !event.newValue) return;
       try {
         const parsed = migrateToLatestState(JSON.parse(event.newValue));
+        lastSyncedSignatureRef.current = getContentSyncSignature(parsed);
         setState(parsed);
         setStorageStats(calculateStorageStats(event.newValue));
       } catch {
@@ -169,7 +178,7 @@ export function useDormBoard() {
 
   const isReadOnlySnapshot = sharedSnapshot !== null;
 
-  // Debounced persistence after hydration (plus optional BYOS auto-sync)
+  // Debounced localStorage persistence after hydration
   useEffect(() => {
     if (!isHydrated) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -179,36 +188,62 @@ export function useDormBoard() {
       setStorageError(res.ok ? null : res.error ?? null);
     }, 220);
 
-    if (cloudConfig?.autoSync && !isReadOnlySnapshot) {
-      if (skipNextAutoSyncRef.current) {
-        skipNextAutoSyncRef.current = false;
-      } else {
-        if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
-        autoSyncTimerRef.current = setTimeout(() => {
-          pushStateToCloud(cloudConfig, latestStateRef.current)
-            .then(() => {
-              const updated: CloudSyncConfig = {
-                ...cloudConfig,
-                lastSyncedAt: new Date().toISOString(),
-              };
-              saveCloudSyncConfig(updated);
-              setCloudConfig(updated);
-              setCloudError(null);
-            })
-            .catch((err) => {
-              setCloudError(
-                err instanceof Error ? err.message : "Auto-sync failed."
-              );
-            });
-        }, 1200);
-      }
-    }
-
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
     };
-  }, [state, isHydrated, cloudConfig, isReadOnlySnapshot]);
+  }, [state, isHydrated]);
+
+  // Debounced BYOS auto-sync ONLY when boards or notes actually change (never triggered by lastSyncedAt updates)
+  useEffect(() => {
+    if (!isHydrated || isReadOnlySnapshot) return;
+    const cfg = cloudConfigRef.current;
+    if (!cfg?.autoSync) return;
+
+    const currentSignature = getContentSyncSignature(state);
+    if (currentSignature === lastSyncedSignatureRef.current) return;
+
+    if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
+    autoSyncTimerRef.current = setTimeout(() => {
+      autoSyncTimerRef.current = null;
+      const activeCfg = cloudConfigRef.current;
+      const latest = latestStateRef.current;
+      const latestSignature = getContentSyncSignature(latest);
+      if (
+        !activeCfg?.autoSync ||
+        latestSignature === lastSyncedSignatureRef.current
+      ) {
+        return;
+      }
+
+      pushStateToCloud(activeCfg, latest)
+        .then(() => {
+          lastSyncedSignatureRef.current = latestSignature;
+          const updated: CloudSyncConfig = {
+            ...activeCfg,
+            lastSyncedAt: new Date().toISOString(),
+          };
+          saveCloudSyncConfig(updated);
+          setCloudConfig((prev) =>
+            prev
+              ? { ...prev, lastSyncedAt: updated.lastSyncedAt }
+              : updated
+          );
+          setCloudError(null);
+        })
+        .catch((err) => {
+          setCloudError(
+            err instanceof Error ? err.message : "Auto-sync failed."
+          );
+        });
+    }, 1200);
+
+    return () => {
+      if (autoSyncTimerRef.current) {
+        clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
+    };
+  }, [state, isHydrated, isReadOnlySnapshot]);
 
   // Flush pending debounced local & cloud saves on page hide/unload
   useEffect(() => {
@@ -219,10 +254,19 @@ export function useDormBoard() {
         saveTimerRef.current = null;
         saveDormBoardState(latestStateRef.current);
       }
-      if (autoSyncTimerRef.current && cloudConfig?.autoSync && !isReadOnlySnapshot) {
+      const activeCfg = cloudConfigRef.current;
+      const latest = latestStateRef.current;
+      const latestSignature = getContentSyncSignature(latest);
+      if (
+        autoSyncTimerRef.current &&
+        activeCfg?.autoSync &&
+        !isReadOnlySnapshot &&
+        latestSignature !== lastSyncedSignatureRef.current
+      ) {
         clearTimeout(autoSyncTimerRef.current);
         autoSyncTimerRef.current = null;
-        void pushStateToCloud(cloudConfig, latestStateRef.current, {
+        lastSyncedSignatureRef.current = latestSignature;
+        void pushStateToCloud(activeCfg, latest, {
           keepalive: true,
         }).catch(() => {});
       }
@@ -233,7 +277,7 @@ export function useDormBoard() {
       window.removeEventListener("beforeunload", flush);
       window.removeEventListener("pagehide", flush);
     };
-  }, [isHydrated, cloudConfig, isReadOnlySnapshot]);
+  }, [isHydrated, isReadOnlySnapshot]);
 
   const commitState = useCallback(
     (
@@ -853,10 +897,16 @@ export function useDormBoard() {
     async (overrideConfig?: CloudSyncConfig) => {
       const target = overrideConfig ?? cloudConfig;
       if (!target) return;
+      if (autoSyncTimerRef.current) {
+        clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
       setCloudSyncing(true);
       setCloudError(null);
       try {
-        await pushStateToCloud(target, latestStateRef.current);
+        const snapshot = latestStateRef.current;
+        await pushStateToCloud(target, snapshot);
+        lastSyncedSignatureRef.current = getContentSyncSignature(snapshot);
         const updated: CloudSyncConfig = {
           ...target,
           lastSyncedAt: new Date().toISOString(),
@@ -881,6 +931,10 @@ export function useDormBoard() {
     async (overrideConfig?: CloudSyncConfig, mode: "replace" | "merge" = "replace") => {
       const target = overrideConfig ?? cloudConfig;
       if (!target) return;
+      if (autoSyncTimerRef.current) {
+        clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
       setCloudSyncing(true);
       setCloudError(null);
       try {
@@ -899,7 +953,7 @@ export function useDormBoard() {
           setSharedSnapshot(null);
         }
 
-        skipNextAutoSyncRef.current = true;
+        lastSyncedSignatureRef.current = getContentSyncSignature(nextState);
         setFilters({ search: "", starredOnly: false, colors: [], tags: [] });
         commitState(() => nextState);
 
