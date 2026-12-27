@@ -126,6 +126,12 @@ export function useDormBoard() {
 
     const onHashChange = () => inspectHash();
     const onStorage = (event: StorageEvent) => {
+      if (event.key === null || (event.key === STORAGE_KEY && event.newValue === null)) {
+        const empty = createInitialEmptyState();
+        setState(empty);
+        setStorageStats(calculateStorageStats(JSON.stringify(empty)));
+        return;
+      }
       if (event.key !== STORAGE_KEY || !event.newValue) return;
       try {
         const parsed = migrateToLatestState(JSON.parse(event.newValue));
@@ -640,19 +646,40 @@ export function useDormBoard() {
   // Import / Export / Reset / Shared Snapshot
   const importBackup = useCallback(
     (rawText: string, mode: "merge" | "replace") => {
-      const parsed = JSON.parse(rawText) as unknown;
+      const cleaned = rawText.replace(/^\uFEFF/, "").trim();
+      const parsed = JSON.parse(cleaned) as unknown;
       const validated = migrateToLatestState(parsed);
-      commitState((prev) =>
-        mode === "replace" ? validated : mergeImportedState(prev, validated)
-      );
+
+      const nextState =
+        mode === "replace"
+          ? { ...validated, lastModified: new Date().toISOString() }
+          : mergeImportedState(latestStateRef.current, validated);
+
+      if (sharedSnapshot) {
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search
+        );
+        setSharedSnapshot(null);
+      }
+
+      setFilters({ search: "", starredOnly: false, colors: [], tags: [] });
+      commitState(() => nextState);
+
+      // Flush immediately to localStorage so reloading or closing never drops imported data
+      const res = saveDormBoardState(nextState);
+      setStorageStats(res.stats);
+      setStorageError(res.ok ? null : res.error ?? null);
+
       showToast(
         mode === "replace"
-          ? "Backup restored (replaced current boards)."
-          : "Backup merged into your boards.",
+          ? `Restored ${nextState.boards.length} board(s) and ${nextState.notes.length} note(s).`
+          : `Merged backup (${validated.boards.length} board(s), ${validated.notes.length} note(s)).`,
         "success"
       );
     },
-    [commitState, showToast]
+    [commitState, sharedSnapshot, showToast]
   );
 
   const resetDemoData = useCallback(() => {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "dormboard-offline-v1";
+const CACHE_NAME = "dormboard-offline-v2";
 
 self.addEventListener("install", (event) => {
   const scopeUrl = new URL("./", self.registration.scope);
@@ -39,10 +39,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML navigations so GitHub Pages updates appear promptly
+  // Network-first (bypassing browser HTTP cache) so GitHub Pages updates appear immediately
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: "no-cache" })
         .then((response) => {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));

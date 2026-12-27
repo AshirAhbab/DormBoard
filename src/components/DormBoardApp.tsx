@@ -330,14 +330,17 @@ export function DormBoardApp() {
         />
       )}
 
-      <ImportExportModal
-        open={importExportOpen}
-        state={state}
-        storageStats={storageStats}
-        onClose={() => setImportExportOpen(false)}
-        onImport={importBackup}
-        onResetDemo={resetDemoData}
-      />
+      {importExportOpen && (
+        <ImportExportModal
+          key={state.notes.length === 0 ? "empty" : "has-notes"}
+          open={importExportOpen}
+          state={state}
+          storageStats={storageStats}
+          onClose={() => setImportExportOpen(false)}
+          onImport={importBackup}
+          onResetDemo={resetDemoData}
+        />
+      )}
 
       <ShareSnapshotModal
         open={shareOpen}

@@ -79,6 +79,40 @@ test("mergeImportedState merges new boards and prefers newer note updates", () =
   assert.equal(updatedNote?.title, "Updated Lab Assignment");
 });
 
+test("mergeImportedState into fresh empty browser restores all boards, metadata, activeBoardId, and notes", () => {
+  const emptyBrowser = createInitialEmptyState();
+  const backup = createSeedState();
+  backup.activeBoardId = backup.boards[2].id;
+  backup.boards[0] = {
+    ...backup.boards[0],
+    name: "Room 304 Custom",
+    icon: "🏠",
+    viewMode: "grid",
+    columns: [{ id: "c_custom", title: "Backlog", order: 0 }],
+  };
+  backup.notes = [
+    ...backup.notes,
+    {
+      ...backup.notes[0],
+      id: "note_archived",
+      status: "archived",
+    },
+    {
+      ...backup.notes[0],
+      id: "note_trashed",
+      status: "trashed",
+    },
+  ];
+
+  const restored = mergeImportedState(emptyBrowser, backup);
+  assert.equal(restored.boards.length, backup.boards.length);
+  assert.equal(restored.notes.length, backup.notes.length);
+  assert.equal(restored.activeBoardId, backup.activeBoardId);
+  assert.equal(restored.boards[0].name, "Room 304 Custom");
+  assert.equal(restored.boards[0].viewMode, "grid");
+  assert.deepEqual(restored.boards[0].columns.map((c) => c.title), ["Backlog"]);
+});
+
 test("encodeBoardSnapshot and decodeBoardSnapshot round-trip active board notes", () => {
   const seed = createSeedState();
   const board = seed.boards[0];

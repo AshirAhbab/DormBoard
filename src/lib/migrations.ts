@@ -186,10 +186,32 @@ export function migrateToLatestState(raw: unknown): DormBoardStateV1 {
   };
 }
 
+function isUntouchedEmptyWorkspace(state: DormBoardStateV1): boolean {
+  if (state.notes.length > 0 || state.boards.length !== 1) return false;
+  const only = state.boards[0];
+  return only.id === "board_main" && only.name === "Main Board";
+}
+
 export function mergeImportedState(
   current: DormBoardStateV1,
   incoming: DormBoardStateV1
 ): DormBoardStateV1 {
+  // When importing into a brand-new empty browser, restore the entire backup cleanly
+  if (isUntouchedEmptyWorkspace(current)) {
+    return {
+      ...incoming,
+      lastModified: new Date().toISOString(),
+    };
+  }
+
+  const currentNoteCountByBoard = new Map<string, number>();
+  for (const n of current.notes) {
+    currentNoteCountByBoard.set(
+      n.boardId,
+      (currentNoteCountByBoard.get(n.boardId) ?? 0) + 1
+    );
+  }
+
   const boardMap = new Map<string, BoardItem>();
   for (const b of current.boards) boardMap.set(b.id, b);
   for (const b of incoming.boards) {
@@ -197,13 +219,29 @@ export function mergeImportedState(
       boardMap.set(b.id, b);
     } else {
       const existing = boardMap.get(b.id)!;
-      const existingColIds = new Set(existing.columns.map((c) => c.id));
+      const existingHasNoNotes =
+        (currentNoteCountByBoard.get(b.id) ?? 0) === 0;
+      const preferIncoming =
+        existingHasNoNotes || b.updatedAt >= existing.updatedAt;
+
+      const primaryCols = preferIncoming ? b.columns : existing.columns;
+      const secondaryCols = preferIncoming ? existing.columns : b.columns;
+      const primaryIds = new Set(primaryCols.map((c) => c.id));
+      const primaryTitles = new Set(
+        primaryCols.map((c) => c.title.trim().toLowerCase())
+      );
+
       const mergedColumns = [
-        ...existing.columns,
-        ...b.columns.filter((c) => !existingColIds.has(c.id)),
+        ...primaryCols,
+        ...secondaryCols.filter(
+          (c) =>
+            !primaryIds.has(c.id) &&
+            !primaryTitles.has(c.title.trim().toLowerCase())
+        ),
       ].map((c, idx) => ({ ...c, order: idx }));
+
       boardMap.set(b.id, {
-        ...existing,
+        ...(preferIncoming ? b : existing),
         columns: mergedColumns,
         updatedAt: new Date().toISOString(),
       });
@@ -218,15 +256,25 @@ export function mergeImportedState(
     } else {
       // Keep the newer copy if both share an ID
       const existing = noteMap.get(n.id)!;
-      if (n.updatedAt > existing.updatedAt) {
+      if (n.updatedAt >= existing.updatedAt) {
         noteMap.set(n.id, n);
       }
     }
   }
 
+  const mergedBoards = Array.from(boardMap.values());
+  const currentActiveHasNotes =
+    (currentNoteCountByBoard.get(current.activeBoardId) ?? 0) > 0;
+  const nextActiveBoardId =
+    !currentActiveHasNotes &&
+    mergedBoards.some((b) => b.id === incoming.activeBoardId)
+      ? incoming.activeBoardId
+      : current.activeBoardId;
+
   return {
     ...current,
-    boards: Array.from(boardMap.values()),
+    activeBoardId: nextActiveBoardId,
+    boards: mergedBoards,
     notes: Array.from(noteMap.values()),
     lastModified: new Date().toISOString(),
   };

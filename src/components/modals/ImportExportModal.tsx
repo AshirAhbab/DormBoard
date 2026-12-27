@@ -28,7 +28,9 @@ export function ImportExportModal({
   onImport,
   onResetDemo,
 }: ImportExportModalProps) {
-  const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
+  const [importMode, setImportMode] = useState<"merge" | "replace">(() =>
+    state.notes.length === 0 ? "replace" : "merge"
+  );
   const [pasteJson, setPasteJson] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -38,14 +40,17 @@ export function ImportExportModal({
 
   const handleDownloadJson = () => {
     const payload = JSON.stringify(state, null, 2);
-    const blob = new Blob([payload], { type: "application/json" });
+    const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     const dateStamp = new Date().toISOString().slice(0, 10);
     a.href = url;
     a.download = `dormboard-backup-${dateStamp}.json`;
+    a.style.display = "none";
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const runImport = (text: string) => {
@@ -130,6 +135,17 @@ export function ImportExportModal({
               <div className="inline-flex rounded-xl border border-slate-200 bg-[#FAF7F2] p-0.5 text-xs">
                 <button
                   type="button"
+                  onClick={() => setImportMode("replace")}
+                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                    importMode === "replace"
+                      ? "bg-white text-teal-800 shadow-2xs"
+                      : "text-slate-600"
+                  }`}
+                >
+                  Restore All
+                </button>
+                <button
+                  type="button"
                   onClick={() => setImportMode("merge")}
                   className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                     importMode === "merge"
@@ -138,17 +154,6 @@ export function ImportExportModal({
                   }`}
                 >
                   Merge
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setImportMode("replace")}
-                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
-                    importMode === "replace"
-                      ? "bg-white text-rose-700 shadow-2xs"
-                      : "text-slate-600"
-                  }`}
-                >
-                  Replace All
                 </button>
               </div>
             </div>
