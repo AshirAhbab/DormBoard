@@ -37,6 +37,55 @@ body {
   background-position: 0 0, 9px 11px, 0 0, 0 0, 0 0, 0 0;
 }
 
+.dark-desk-surface {
+  background-color: #161b26;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0),
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    radial-gradient(circle at 25% 20%, rgba(45, 212, 191, 0.07), transparent 55%),
+    linear-gradient(145deg, #1a2130 0%, #131824 55%, #0f141e 100%);
+  background-size: 20px 20px, 64px 64px, 64px 64px, 100% 100%, 100% 100%;
+}
+
+.cream-linen-surface {
+  background-color: #f3ede2;
+  background-image:
+    linear-gradient(to right, rgba(120, 100, 75, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(120, 100, 75, 0.05) 1px, transparent 1px),
+    linear-gradient(150deg, #f8f4ec 0%, #eee6d8 100%);
+  background-size: 48px 48px, 48px 48px, 100% 100%;
+}
+
+.sage-felt-surface {
+  background-color: #6b8b75;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 0),
+    radial-gradient(rgba(15, 45, 25, 0.1) 1px, transparent 0),
+    linear-gradient(145deg, #74967f 0%, #5f7f69 55%, #54725d 100%);
+  background-size: 16px 16px, 22px 22px, 100% 100%;
+  background-position: 0 0, 8px 10px, 0 0;
+}
+
+@keyframes sparkle-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) translateY(6px);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-4px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1) translateY(-22px);
+  }
+}
+
+.animate-sparkle-pop {
+  animation: sparkle-pop 1.3s ease-out forwards;
+}
+
 /* Realistic sticky note shadow & subtle paper curl */
 .sticky-note-shadow {
   box-shadow:

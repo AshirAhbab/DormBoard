@@ -5,10 +5,13 @@ import {
   Archive,
   Command,
   Download,
+  Palette,
   Plus,
   Search,
   Share2,
+  Sparkles,
   StickyNote,
+  Trophy,
   Undo2,
   X,
 } from "lucide-react";
@@ -24,6 +27,9 @@ interface CommandPaletteProps {
   onSelectBoard: (boardId: string) => void;
   onEditNote: (note: NoteItem) => void;
   onNewNote: () => void;
+  onOpenAiImport: () => void;
+  onOpenAchievements: () => void;
+  onCycleTheme: () => void;
   onUndo: () => void;
   onOpenImportExport: () => void;
   onOpenShare: () => void;
@@ -40,6 +46,9 @@ export function CommandPalette({
   onSelectBoard,
   onEditNote,
   onNewNote,
+  onOpenAiImport,
+  onOpenAchievements,
+  onCycleTheme,
   onUndo,
   onOpenImportExport,
   onOpenShare,
@@ -131,6 +140,41 @@ export function CommandPalette({
                   </kbd>
                 </button>
               )}
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAiImport();
+                  }}
+                  className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                >
+                  <Sparkles className="h-4 w-4 text-teal-700" />
+                  AI Quick-Import (Paste JSON)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAchievements();
+                }}
+                className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+              >
+                <Trophy className="h-4 w-4 text-amber-600" />
+                View Achievements &amp; Milestones
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onCycleTheme();
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+              >
+                <Palette className="h-4 w-4 text-slate-500" />
+                Switch Board Theme
+              </button>
               <button
                 type="button"
                 disabled={undoCount === 0 || isReadOnly}

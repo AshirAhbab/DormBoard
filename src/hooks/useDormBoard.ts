@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  createEmptyAchievements,
+  evaluateAchievements,
+} from "@/lib/achievements";
+import {
   clearCloudSyncConfig,
   getContentSyncSignature,
   loadCloudSyncConfig,
@@ -22,14 +26,24 @@ import {
   saveDormBoardState,
   STORAGE_KEY,
 } from "@/lib/storage";
-import { createId } from "@/lib/utils";
+import {
+  createId,
+  getLocalTodayISO,
+  getNoteProgress,
+  isDueToday,
+  isOverdue,
+} from "@/lib/utils";
 import type {
   BoardItem,
+  BoardTheme,
   BoardViewMode,
   ChecklistItem,
+  CompletionBadge,
   DormBoardStateV1,
   FilterState,
   NoteItem,
+  NoteSortBy,
+  NoteTemplate,
   PinStyle,
   SharedSnapshotPayload,
   StickyColor,
@@ -57,6 +71,8 @@ export interface NoteDraftInput {
   dueDateISO?: string;
   assignee?: string;
   starred?: boolean;
+  locked?: boolean;
+  completionBadge?: CompletionBadge;
 }
 
 const MAX_UNDO_STACK = 25;
@@ -88,9 +104,13 @@ export function useDormBoard() {
   const [filters, setFilters] = useState<FilterState>({
     search: "",
     starredOnly: false,
+    dueFilter: "all",
     colors: [],
     tags: [],
   });
+  const [recentlyCompletedNoteId, setRecentlyCompletedNoteId] = useState<
+    string | null
+  >(null);
 
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
@@ -360,6 +380,34 @@ export function useDormBoard() {
     });
   }, [showToast]);
 
+  // Evaluate & unlock achievements cleanly when state milestones are met
+  useEffect(() => {
+    if (!isHydrated || isReadOnlySnapshot) return;
+    const { nextAchievements, newlyUnlocked } = evaluateAchievements(
+      state,
+      state.achievements,
+      { cloudConnected: Boolean(cloudConfig) }
+    );
+    if (newlyUnlocked.length > 0) {
+      setState((prev) => ({
+        ...prev,
+        achievements: nextAchievements,
+        lastModified: new Date().toISOString(),
+      }));
+      const first = newlyUnlocked[0];
+      showToast(
+        `${first.emoji} Achievement Unlocked: ${first.title}!`,
+        "success"
+      );
+    }
+  }, [
+    state,
+    isHydrated,
+    isReadOnlySnapshot,
+    cloudConfig,
+    showToast,
+  ]);
+
   // Active board (switches cleanly to shared read-only snapshot if viewing #board=...)
 
   const activeBoard: BoardItem = useMemo(() => {
@@ -391,9 +439,29 @@ export function useDormBoard() {
 
   const filteredNotes = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
+    const todayISO = getLocalTodayISO();
+    const sortBy = state.sortBy ?? "manual";
+    const colorOrder: Record<StickyColor, number> = {
+      yellow: 0,
+      mint: 1,
+      coral: 2,
+      lavender: 3,
+      sky: 4,
+      peach: 5,
+    };
+
     return boardNotes
       .filter((note) => {
         if (filters.starredOnly && !note.starred) return false;
+        if (filters.dueFilter === "today" && !isDueToday(note.dueDateISO, todayISO)) {
+          return false;
+        }
+        if (
+          filters.dueFilter === "overdue" &&
+          !isOverdue(note.dueDateISO, todayISO)
+        ) {
+          return false;
+        }
         if (
           filters.colors.length > 0 &&
           !filters.colors.includes(note.color)
@@ -423,9 +491,26 @@ export function useDormBoard() {
       })
       .sort((a, b) => {
         if (a.starred !== b.starred) return a.starred ? -1 : 1;
+        if (sortBy === "due") {
+          const da = a.dueDateISO ?? "9999-12-31";
+          const db = b.dueDateISO ?? "9999-12-31";
+          if (da !== db) return da.localeCompare(db);
+        } else if (sortBy === "progress") {
+          const pa = getNoteProgress(a).percent;
+          const pb = getNoteProgress(b).percent;
+          if (pa !== pb) return pb - pa;
+        } else if (sortBy === "color") {
+          if (a.color !== b.color) {
+            return colorOrder[a.color] - colorOrder[b.color];
+          }
+        } else if (sortBy === "updated") {
+          if (a.updatedAt !== b.updatedAt) {
+            return b.updatedAt.localeCompare(a.updatedAt);
+          }
+        }
         return a.order - b.order;
       });
-  }, [boardNotes, filters]);
+  }, [boardNotes, filters, state.sortBy]);
 
   const boardCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -459,7 +544,13 @@ export function useDormBoard() {
         setSharedSnapshot(null);
       }
       commitState((prev) => ({ ...prev, activeBoardId: boardId }), false);
-      setFilters({ search: "", starredOnly: false, colors: [], tags: [] });
+      setFilters({
+        search: "",
+        starredOnly: false,
+        dueFilter: "all",
+        colors: [],
+        tags: [],
+      });
     },
     [commitState, sharedSnapshot]
   );
@@ -565,6 +656,20 @@ export function useDormBoard() {
     [commitState]
   );
 
+  const setTheme = useCallback(
+    (theme: BoardTheme) => {
+      commitState((prev) => ({ ...prev, theme }), false);
+    },
+    [commitState]
+  );
+
+  const setSortBy = useCallback(
+    (sortBy: NoteSortBy) => {
+      commitState((prev) => ({ ...prev, sortBy }), false);
+    },
+    [commitState]
+  );
+
   // Note CRUD
   const createNote = useCallback(
     (draft: NoteDraftInput) => {
@@ -601,6 +706,8 @@ export function useDormBoard() {
         dueDateISO: draft.dueDateISO?.trim() || undefined,
         assignee: draft.assignee?.trim() || undefined,
         starred: Boolean(draft.starred),
+        locked: Boolean(draft.locked),
+        completionBadge: draft.completionBadge,
         order: existingInCol.length,
         status: "active",
         createdAt: now,
@@ -623,6 +730,11 @@ export function useDormBoard() {
       patch: Partial<Omit<NoteItem, "id" | "createdAt">>
     ) => {
       if (isReadOnlySnapshot) return;
+      const target = latestStateRef.current.notes.find((n) => n.id === noteId);
+      if (target?.locked && patch.locked !== false) {
+        showToast("Note is locked. Unlock it first to edit.", "warning");
+        return;
+      }
       const now = new Date().toISOString();
       commitState((prev) => ({
         ...prev,
@@ -631,34 +743,67 @@ export function useDormBoard() {
         ),
       }));
     },
-    [commitState, isReadOnlySnapshot]
+    [commitState, isReadOnlySnapshot, showToast]
   );
 
   const toggleChecklistItem = useCallback(
     (noteId: string, itemId: string) => {
       if (isReadOnlySnapshot) return;
+      const target = latestStateRef.current.notes.find((n) => n.id === noteId);
+      if (!target || target.locked) {
+        if (target?.locked) {
+          showToast("Note is locked. Unlock it first to check items.", "warning");
+        }
+        return;
+      }
+      const item = target.checklist.find((c) => c.id === itemId);
+      const markingDone = Boolean(item && !item.done);
+      const willCompleteNote =
+        markingDone &&
+        target.checklist.length > 0 &&
+        target.checklist.every((c) => (c.id === itemId ? true : c.done));
+
+      if (willCompleteNote) {
+        setRecentlyCompletedNoteId(noteId);
+        setTimeout(() => {
+          setRecentlyCompletedNoteId((cur) => (cur === noteId ? null : cur));
+        }, 1600);
+      }
+
       const now = new Date().toISOString();
-      commitState((prev) => ({
-        ...prev,
-        notes: prev.notes.map((n) =>
-          n.id === noteId
+      commitState((prev) => {
+        const prevAch = prev.achievements ?? createEmptyAchievements();
+        return {
+          ...prev,
+          achievements: markingDone
             ? {
-                ...n,
-                updatedAt: now,
-                checklist: n.checklist.map((c) =>
-                  c.id === itemId ? { ...c, done: !c.done } : c
-                ),
+                ...prevAch,
+                totalTasksCompleted: prevAch.totalTasksCompleted + 1,
+                lastUpdatedAt: now,
               }
-            : n
-        ),
-      }));
+            : prevAch,
+          notes: prev.notes.map((n) =>
+            n.id === noteId
+              ? {
+                  ...n,
+                  updatedAt: now,
+                  checklist: n.checklist.map((c) =>
+                    c.id === itemId ? { ...c, done: !c.done } : c
+                  ),
+                }
+              : n
+          ),
+        };
+      });
     },
-    [commitState, isReadOnlySnapshot]
+    [commitState, isReadOnlySnapshot, showToast]
   );
 
   const setChecklistItemIndent = useCallback(
     (noteId: string, itemId: string, indent: 0 | 1) => {
       if (isReadOnlySnapshot) return;
+      const target = latestStateRef.current.notes.find((n) => n.id === noteId);
+      if (target?.locked) return;
       const now = new Date().toISOString();
       commitState((prev) => ({
         ...prev,
@@ -674,6 +819,139 @@ export function useDormBoard() {
       }));
     },
     [commitState, isReadOnlySnapshot]
+  );
+
+  const resetNoteChecklist = useCallback(
+    (noteId: string) => {
+      if (isReadOnlySnapshot) return;
+      const target = latestStateRef.current.notes.find((n) => n.id === noteId);
+      if (target?.locked) {
+        showToast("Unlock note first to reset its checklist.", "warning");
+        return;
+      }
+      const now = new Date().toISOString();
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                updatedAt: now,
+                checklist: n.checklist.map((c) => ({ ...c, done: false })),
+              }
+            : n
+        ),
+      }));
+      showToast("Checklist reset.", "info", true);
+    },
+    [commitState, isReadOnlySnapshot, showToast]
+  );
+
+  const toggleLockNote = useCallback(
+    (noteId: string) => {
+      if (isReadOnlySnapshot) return;
+      const target = latestStateRef.current.notes.find((n) => n.id === noteId);
+      const nextLocked = !target?.locked;
+      const now = new Date().toISOString();
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === noteId ? { ...n, locked: nextLocked, updatedAt: now } : n
+        ),
+      }));
+      showToast(nextLocked ? "Note locked." : "Note unlocked.", "info");
+    },
+    [commitState, isReadOnlySnapshot, showToast]
+  );
+
+  const duplicateNote = useCallback(
+    (noteId: string) => {
+      if (isReadOnlySnapshot) return;
+      const source = latestStateRef.current.notes.find((n) => n.id === noteId);
+      if (!source) return;
+      const now = new Date().toISOString();
+      const cloned: NoteItem = {
+        ...source,
+        id: createId("note"),
+        title: `${source.title} (Copy)`,
+        locked: false,
+        checklist: source.checklist.map((c) => ({ ...c, id: createId("chk") })),
+        order: source.order + 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+      commitState((prev) => ({
+        ...prev,
+        notes: [...prev.notes, cloned],
+      }));
+      showToast("Note duplicated.", "success");
+    },
+    [commitState, isReadOnlySnapshot, showToast]
+  );
+
+  const importAiNotes = useCallback(
+    (incomingNotes: NoteItem[]) => {
+      if (isReadOnlySnapshot || incomingNotes.length === 0) return;
+      commitState((prev) => {
+        const maxOrder = prev.notes.reduce(
+          (max, n) =>
+            n.boardId === activeBoard.id ? Math.max(max, n.order) : max,
+          -1
+        );
+        const ordered = incomingNotes.map((n, idx) => ({
+          ...n,
+          order: maxOrder + 1 + idx,
+        }));
+        return {
+          ...prev,
+          notes: [...prev.notes, ...ordered],
+        };
+      });
+      showToast(
+        `Pinned ${incomingNotes.length} AI-generated note(s).`,
+        "success",
+        true
+      );
+    },
+    [activeBoard.id, commitState, isReadOnlySnapshot, showToast]
+  );
+
+  const saveNoteAsTemplate = useCallback(
+    (noteId: string) => {
+      const source = latestStateRef.current.notes.find((n) => n.id === noteId);
+      if (!source) return;
+      const tpl: NoteTemplate = {
+        id: createId("tpl"),
+        name: source.title,
+        emoji: source.emoji,
+        body: source.body,
+        color: source.color,
+        pinStyle: source.pinStyle,
+        tags: [...source.tags],
+        completionBadge: source.completionBadge,
+        checklist: source.checklist.map((c) => ({
+          text: c.text,
+          indent: c.indent,
+        })),
+      };
+      commitState((prev) => ({
+        ...prev,
+        templates: [...(prev.templates ?? []), tpl],
+      }));
+      showToast(`Saved "${tpl.name}" as a reusable template.`, "success");
+    },
+    [commitState, showToast]
+  );
+
+  const deleteTemplate = useCallback(
+    (templateId: string) => {
+      commitState((prev) => ({
+        ...prev,
+        templates: (prev.templates ?? []).filter((t) => t.id !== templateId),
+      }));
+      showToast("Template removed.", "info");
+    },
+    [commitState, showToast]
   );
 
   const toggleStar = useCallback(
@@ -693,6 +971,11 @@ export function useDormBoard() {
   const archiveNote = useCallback(
     (noteId: string) => {
       if (isReadOnlySnapshot) return;
+      const target = latestStateRef.current.notes.find((n) => n.id === noteId);
+      if (target?.locked) {
+        showToast("Note is locked. Unlock it first to archive.", "warning");
+        return;
+      }
       const now = new Date().toISOString();
       commitState((prev) => ({
         ...prev,
@@ -708,6 +991,11 @@ export function useDormBoard() {
   const trashNote = useCallback(
     (noteId: string) => {
       if (isReadOnlySnapshot) return;
+      const target = latestStateRef.current.notes.find((n) => n.id === noteId);
+      if (target?.locked) {
+        showToast("Note is locked. Unlock it first to delete.", "warning");
+        return;
+      }
       const now = new Date().toISOString();
       commitState((prev) => ({
         ...prev,
@@ -1058,16 +1346,31 @@ export function useDormBoard() {
     filters,
     setFilters,
     clearFilters: () =>
-      setFilters({ search: "", starredOnly: false, colors: [], tags: [] }),
+      setFilters({
+        search: "",
+        starredOnly: false,
+        dueFilter: "all",
+        colors: [],
+        tags: [],
+      }),
     setActiveBoard,
     createBoard,
     updateBoard,
     deleteBoard,
     setZoom,
+    setTheme,
+    setSortBy,
     createNote,
     updateNote,
     toggleChecklistItem,
     setChecklistItemIndent,
+    resetNoteChecklist,
+    toggleLockNote,
+    duplicateNote,
+    importAiNotes,
+    saveNoteAsTemplate,
+    deleteTemplate,
+    recentlyCompletedNoteId,
     toggleStar,
     archiveNote,
     trashNote,

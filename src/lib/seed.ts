@@ -8,6 +8,8 @@ export function createInitialEmptyState(): DormBoardStateV1 {
     version: 1,
     activeBoardId: "board_main",
     zoom: 1,
+    theme: "cork",
+    sortBy: "manual",
     lastModified: now,
     boards: [
       {
@@ -26,6 +28,12 @@ export function createInitialEmptyState(): DormBoardStateV1 {
       },
     ],
     notes: [],
+    templates: [],
+    achievements: {
+      unlockedIds: [],
+      totalTasksCompleted: 0,
+      lastUpdatedAt: now,
+    },
   };
 }
 

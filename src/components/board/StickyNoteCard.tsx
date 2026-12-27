@@ -5,22 +5,30 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
   Archive,
+  BookmarkPlus,
   CalendarClock,
   Check,
+  Copy,
   CornerDownRight,
   GripVertical,
+  Lock,
   MoreHorizontal,
   MoveRight,
   Palette,
   Paperclip,
   Pencil,
+  RotateCcw,
   Star,
+  Timer,
   Trash2,
   Undo2,
+  Unlock,
   User,
 } from "lucide-react";
+import { MarkdownBody } from "@/components/board/MarkdownBody";
+import { PomodoroChip } from "@/components/board/PomodoroChip";
 import { useSwipeIndent } from "@/hooks/useSwipeIndent";
-import { STICKY_COLORS, formatDueSummary } from "@/lib/utils";
+import { STICKY_COLORS, formatDueSummary, getNoteProgress } from "@/lib/utils";
 import type {
   ChecklistItem,
   ColumnItem,
@@ -33,9 +41,14 @@ interface StickyNoteCardProps {
   columns: ColumnItem[];
   showColumnBadge?: boolean;
   isReadOnly?: boolean;
+  justCompleted?: boolean;
   zoom?: number;
   onToggleChecklist: (noteId: string, itemId: string) => void;
   onSetChecklistIndent: (noteId: string, itemId: string, indent: 0 | 1) => void;
+  onResetChecklist: (noteId: string) => void;
+  onToggleLock: (noteId: string) => void;
+  onDuplicate: (noteId: string) => void;
+  onSaveTemplate: (noteId: string) => void;
   onToggleStar: (noteId: string) => void;
   onChangeColor: (noteId: string, color: StickyColor) => void;
   onEdit: (note: NoteItem) => void;
@@ -155,9 +168,14 @@ export function StickyNoteCard({
   columns,
   showColumnBadge = false,
   isReadOnly = false,
+  justCompleted = false,
   zoom = 1,
   onToggleChecklist,
   onSetChecklistIndent,
+  onResetChecklist,
+  onToggleLock,
+  onDuplicate,
+  onSaveTemplate,
   onToggleStar,
   onChangeColor,
   onEdit,
@@ -167,6 +185,9 @@ export function StickyNoteCard({
 }: StickyNoteCardProps) {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showActionMenu, setShowActionMenu] = useState(false);
+  const [showTimer, setShowTimer] = useState(false);
+  const isLocked = Boolean(note.locked);
+  const canMutate = !isReadOnly && !isLocked;
 
   const {
     attributes,
@@ -178,7 +199,7 @@ export function StickyNoteCard({
   } = useSortable({
     id: note.id,
     data: { type: "note", note },
-    disabled: isReadOnly,
+    disabled: !canMutate,
   });
 
   const style: React.CSSProperties = {
@@ -189,6 +210,7 @@ export function StickyNoteCard({
   const palette =
     STICKY_COLORS.find((c) => c.id === note.color) ?? STICKY_COLORS[0];
   const due = formatDueSummary(note.dueLabel, note.dueDateISO);
+  const progress = getNoteProgress(note);
   const currentCol = columns.find((c) => c.id === note.columnId);
   const compact = zoom < 0.9;
   const enlarged = zoom > 1.05;
@@ -203,8 +225,19 @@ export function StickyNoteCard({
       }}
       className={`group relative rounded-xl border sticky-note-shadow sticky-curl transition-shadow duration-150 ${
         compact ? "p-3" : enlarged ? "p-5" : "p-3.5 sm:p-4"
-      } ${isDragging ? "opacity-35 ring-2 ring-teal-700" : ""}`}
+      } ${isDragging ? "opacity-35 ring-2 ring-teal-700" : ""} ${
+        progress.isComplete ? "ring-1 ring-emerald-600/35" : ""
+      }`}
     >
+      {/* Completion Micro-Celebration Burst (2C) */}
+      {justCompleted && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-3 right-3 z-20 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-lg animate-sparkle-pop"
+        >
+          ✨ 100% Done!
+        </div>
+      )}
       {/* Top Tactile Accent: Pushpin / Masking Tape / Paperclip */}
       {note.pinStyle === "pin" && (
         <div
@@ -235,10 +268,10 @@ export function StickyNoteCard({
         </div>
       )}
 
-      {/* Header Row: Drag Handle + Title + Star */}
+      {/* Header Row: Drag Handle + Title + Lock/Star */}
       <div className="flex items-start justify-between gap-2 pt-0.5">
         <div className="flex items-start gap-1.5 min-w-0 flex-1">
-          {!isReadOnly && (
+          {canMutate && (
             <button
               type="button"
               {...attributes}
@@ -251,9 +284,9 @@ export function StickyNoteCard({
             </button>
           )}
           <h3
-            onClick={() => !isReadOnly && onEdit(note)}
+            onClick={() => canMutate && onEdit(note)}
             className={`font-bold text-slate-900 leading-snug break-words ${
-              !isReadOnly ? "cursor-pointer" : ""
+              canMutate ? "cursor-pointer" : ""
             } ${compact ? "text-xs" : enlarged ? "text-base" : "text-sm"}`}
           >
             {note.emoji ? <span className="mr-1.5">{note.emoji}</span> : null}
@@ -261,33 +294,67 @@ export function StickyNoteCard({
           </h3>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onToggleStar(note.id)}
-          disabled={isReadOnly}
-          aria-label={note.starred ? "Unpin starred note" : "Star and pin to top"}
-          title={note.starred ? "Pinned to top" : "Star / pin to top"}
-          className="shrink-0 rounded-lg p-1 text-slate-600 hover:bg-black/8 disabled:opacity-50 active:scale-95 transition"
-        >
-          <Star
-            className={`h-4 w-4 ${
-              note.starred
-                ? "fill-amber-500 text-amber-600"
-                : "text-slate-600/70"
-            }`}
-          />
-        </button>
+        <div className="flex items-center gap-0.5 shrink-0">
+          {isLocked && (
+            <button
+              type="button"
+              onClick={() => !isReadOnly && onToggleLock(note.id)}
+              title="Note locked (click to unlock)"
+              aria-label="Unlock note"
+              className="rounded-lg p-1 text-slate-700 hover:bg-black/8"
+            >
+              <Lock className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onToggleStar(note.id)}
+            disabled={!canMutate}
+            aria-label={note.starred ? "Unpin starred note" : "Star and pin to top"}
+            title={note.starred ? "Pinned to top" : "Star / pin to top"}
+            className="rounded-lg p-1 text-slate-600 hover:bg-black/8 disabled:opacity-50 active:scale-95 transition"
+          >
+            <Star
+              className={`h-4 w-4 ${
+                note.starred
+                  ? "fill-amber-500 text-amber-600"
+                  : "text-slate-600/70"
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
-      {/* Optional Body Copy */}
-      {note.body && (
-        <p
-          className={`mt-1.5 text-slate-800 leading-relaxed whitespace-pre-line break-words ${
-            compact ? "text-[11px]" : "text-xs"
-          }`}
-        >
-          {note.body}
-        </p>
+      {/* Optional Markdown Body Copy (4A) */}
+      {note.body && <MarkdownBody text={note.body} compact={compact} />}
+
+      {/* Per-Note Progress Bar (2A) + Custom Completion Badge (3A) */}
+      {progress.total > 0 && (
+        <div className="mt-2.5 space-y-1">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
+            <span
+              className={
+                progress.isComplete ? "text-emerald-900" : "text-slate-700"
+              }
+            >
+              {progress.done}/{progress.total} tasks · {progress.percent}%
+            </span>
+            {progress.isComplete && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-700/25 bg-emerald-600/15 px-2 py-0.5 text-[10px] font-bold text-emerald-950">
+                <span>{note.completionBadge?.emoji ?? "✅"}</span>
+                <span>{note.completionBadge?.label ?? "Completed"}</span>
+              </span>
+            )}
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                progress.isComplete ? "bg-emerald-600" : "bg-teal-700"
+              }`}
+              style={{ width: `${progress.percent}%` }}
+            />
+          </div>
+        </div>
       )}
 
       {/* Interactive Checklist (supports left-to-right swipe to nest sub-checklist) */}
@@ -299,7 +366,7 @@ export function StickyNoteCard({
               item={item}
               canIndent={idx > 0}
               compact={compact}
-              isReadOnly={isReadOnly}
+              isReadOnly={!canMutate}
               onToggle={() => onToggleChecklist(note.id, item.id)}
               onChangeIndent={(indent) =>
                 onSetChecklistIndent(note.id, item.id, indent)
@@ -308,6 +375,9 @@ export function StickyNoteCard({
           ))}
         </ul>
       )}
+
+      {/* Focus / Pomodoro Timer (4G) */}
+      {showTimer && <PomodoroChip onClose={() => setShowTimer(false)} />}
 
       {/* Metadata Badges (Due, Assignee, Column, Tags) */}
       {(due || note.assignee || showColumnBadge || note.tags.length > 0) && (
@@ -353,13 +423,14 @@ export function StickyNoteCard({
             {/* Color quick-swap */}
             <button
               type="button"
+              disabled={isLocked}
               onClick={() => {
                 setShowColorPicker((v) => !v);
                 setShowActionMenu(false);
               }}
               aria-label="Change note color"
               title="Change color"
-              className="rounded-lg p-1.5 text-slate-700 hover:bg-black/8 hover:text-slate-900 active:scale-95 transition"
+              className="rounded-lg p-1.5 text-slate-700 hover:bg-black/8 hover:text-slate-900 disabled:opacity-40 active:scale-95 transition"
             >
               <Palette className="h-3.5 w-3.5" />
             </button>
@@ -367,12 +438,28 @@ export function StickyNoteCard({
             {/* Edit button */}
             <button
               type="button"
+              disabled={isLocked}
               onClick={() => onEdit(note)}
               aria-label="Edit note"
-              title="Edit note"
-              className="rounded-lg p-1.5 text-slate-700 hover:bg-black/8 hover:text-slate-900 active:scale-95 transition"
+              title={isLocked ? "Unlock note to edit" : "Edit note"}
+              className="rounded-lg p-1.5 text-slate-700 hover:bg-black/8 hover:text-slate-900 disabled:opacity-40 active:scale-95 transition"
             >
               <Pencil className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Quick Pomodoro Focus Timer Toggle */}
+            <button
+              type="button"
+              onClick={() => setShowTimer((v) => !v)}
+              aria-label="Toggle 25-minute focus timer"
+              title="Focus timer (25:00)"
+              className={`rounded-lg p-1.5 transition active:scale-95 ${
+                showTimer
+                  ? "bg-teal-700/15 text-teal-900"
+                  : "text-slate-700 hover:bg-black/8 hover:text-slate-900"
+              }`}
+            >
+              <Timer className="h-3.5 w-3.5" />
             </button>
           </div>
 
@@ -398,60 +485,123 @@ export function StickyNoteCard({
                   className="fixed inset-0 z-20"
                   onClick={() => setShowActionMenu(false)}
                 />
-                <div className="absolute right-0 bottom-8 z-30 w-48 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs text-slate-800">
-                  {columns.length > 1 && (
+                <div className="absolute right-0 bottom-8 z-30 w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs text-slate-800">
+                  {columns.length > 1 && !isLocked && (
                     <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Move to column
                     </div>
                   )}
-                  {columns.map((col) => {
-                    const isCurrent = col.id === note.columnId;
-                    return (
-                      <button
-                        key={col.id}
-                        type="button"
-                        disabled={isCurrent}
-                        onClick={() => {
-                          onMoveToColumn(note.id, col.id);
-                          setShowActionMenu(false);
-                        }}
-                        className="w-full flex items-center justify-between rounded-xl px-2.5 py-1.5 text-left font-medium hover:bg-slate-100 disabled:opacity-45"
-                      >
-                        <span className="flex items-center gap-1.5 truncate">
-                          <MoveRight className="h-3 w-3 text-teal-700" />
-                          {col.title}
-                        </span>
-                        {isCurrent && (
-                          <span className="text-[10px] text-slate-400">
-                            Here
+                  {!isLocked &&
+                    columns.map((col) => {
+                      const isCurrent = col.id === note.columnId;
+                      return (
+                        <button
+                          key={col.id}
+                          type="button"
+                          disabled={isCurrent}
+                          onClick={() => {
+                            onMoveToColumn(note.id, col.id);
+                            setShowActionMenu(false);
+                          }}
+                          className="w-full flex items-center justify-between rounded-xl px-2.5 py-1.5 text-left font-medium hover:bg-slate-100 disabled:opacity-45"
+                        >
+                          <span className="flex items-center gap-1.5 truncate">
+                            <MoveRight className="h-3 w-3 text-teal-700" />
+                            {col.title}
                           </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                  <div className="my-1 border-t border-slate-100" />
+                          {isCurrent && (
+                            <span className="text-[10px] text-slate-400">
+                              Here
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  {!isLocked && columns.length > 1 && (
+                    <div className="my-1 border-t border-slate-100" />
+                  )}
                   <button
                     type="button"
                     onClick={() => {
-                      onArchive(note.id);
+                      onToggleLock(note.id);
                       setShowActionMenu(false);
                     }}
                     className="w-full flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-100"
                   >
-                    <Archive className="h-3.5 w-3.5 text-slate-500" />
-                    Archive note
+                    {isLocked ? (
+                      <>
+                        <Unlock className="h-3.5 w-3.5 text-teal-700" />
+                        Unlock note
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="h-3.5 w-3.5 text-slate-500" />
+                        Lock note
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      onTrash(note.id);
+                      onDuplicate(note.id);
                       setShowActionMenu(false);
                     }}
-                    className="w-full flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-left font-medium text-rose-700 hover:bg-rose-50"
+                    className="w-full flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-100"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Move to Trash
+                    <Copy className="h-3.5 w-3.5 text-slate-500" />
+                    Duplicate note
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSaveTemplate(note.id);
+                      setShowActionMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <BookmarkPlus className="h-3.5 w-3.5 text-slate-500" />
+                    Save as template
+                  </button>
+                  {note.checklist.length > 0 && !isLocked && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onResetChecklist(note.id);
+                        setShowActionMenu(false);
+                      }}
+                      className="w-full flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+                      Reset checklist
+                    </button>
+                  )}
+                  {!isLocked && (
+                    <>
+                      <div className="my-1 border-t border-slate-100" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onArchive(note.id);
+                          setShowActionMenu(false);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Archive className="h-3.5 w-3.5 text-slate-500" />
+                        Archive note
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onTrash(note.id);
+                          setShowActionMenu(false);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-left font-medium text-rose-700 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Move to Trash
+                      </button>
+                    </>
+                  )}
                 </div>
               </>
             )}

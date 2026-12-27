@@ -7,6 +7,8 @@ import { FilterDrawer } from "@/components/layout/FilterDrawer";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { MobileHeader } from "@/components/layout/MobileHeader";
 import { TopToolbar } from "@/components/layout/TopToolbar";
+import { AchievementsModal } from "@/components/modals/AchievementsModal";
+import { AiImportModal } from "@/components/modals/AiImportModal";
 import { ArchiveTrashModal } from "@/components/modals/ArchiveTrashModal";
 import { BoardManagerModal } from "@/components/modals/BoardManagerModal";
 import { CommandPalette } from "@/components/modals/CommandPalette";
@@ -21,6 +23,8 @@ import {
 } from "@/components/ui/ToastBanner";
 import { useDormBoard, type NoteDraftInput } from "@/hooks/useDormBoard";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import { ACHIEVEMENTS_CATALOG } from "@/lib/achievements";
+import { BOARD_THEMES } from "@/lib/themes";
 import type { NoteItem, StickyColor } from "@/types/dormboard";
 
 export function DormBoardApp() {
@@ -54,10 +58,19 @@ export function DormBoardApp() {
     updateBoard,
     deleteBoard,
     setZoom,
+    setTheme,
+    setSortBy,
     createNote,
     updateNote,
     toggleChecklistItem,
     setChecklistItemIndent,
+    resetNoteChecklist,
+    toggleLockNote,
+    duplicateNote,
+    importAiNotes,
+    saveNoteAsTemplate,
+    deleteTemplate,
+    recentlyCompletedNoteId,
     toggleStar,
     archiveNote,
     trashNote,
@@ -93,6 +106,8 @@ export function DormBoardApp() {
   const [shareOpen, setShareOpen] = useState(false);
   const [archiveTrashOpen, setArchiveTrashOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [aiImportOpen, setAiImportOpen] = useState(false);
+  const [achievementsOpen, setAchievementsOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -123,6 +138,8 @@ export function DormBoardApp() {
     setShareOpen(false);
     setArchiveTrashOpen(false);
     setFilterDrawerOpen(false);
+    setAiImportOpen(false);
+    setAchievementsOpen(false);
   };
 
   useKeyboardShortcuts({
@@ -165,6 +182,14 @@ export function DormBoardApp() {
     }
   };
 
+  const handleCycleTheme = () => {
+    const currentIdx = BOARD_THEMES.findIndex(
+      (t) => t.id === (state.theme ?? "cork")
+    );
+    const next = BOARD_THEMES[(currentIdx + 1) % BOARD_THEMES.length];
+    setTheme(next.id);
+  };
+
   if (!isHydrated) {
     return <SkeletonBoard />;
   }
@@ -180,12 +205,18 @@ export function DormBoardApp() {
         filters={filters}
         storageStats={storageStats}
         cloudConnected={Boolean(cloudConfig)}
+        theme={state.theme}
+        achievementsUnlocked={state.achievements?.unlockedIds.length ?? 0}
+        achievementsTotal={ACHIEVEMENTS_CATALOG.length}
         archivedCount={archivedNotes.length}
         trashedCount={trashedNotes.length}
         isReadOnly={isReadOnlySnapshot}
         onSelectBoard={setActiveBoard}
         onOpenBoardManager={() => setBoardManagerOpen(true)}
         onToggleTag={handleToggleTagFilter}
+        onOpenAiImport={() => setAiImportOpen(true)}
+        onOpenAchievements={() => setAchievementsOpen(true)}
+        onThemeChange={setTheme}
         onOpenImportExport={(tab = "json") => openBackupModal(tab)}
         onOpenShare={() => setShareOpen(true)}
         onOpenArchiveTrash={() => setArchiveTrashOpen(true)}
@@ -218,6 +249,9 @@ export function DormBoardApp() {
           filters={filters}
           availableTags={availableTags}
           zoom={state.zoom}
+          theme={state.theme}
+          sortBy={state.sortBy}
+          achievementsCount={state.achievements?.unlockedIds.length ?? 0}
           undoCount={undoCount}
           storageStats={storageStats}
           isFilterDrawerOpen={filterDrawerOpen}
@@ -232,14 +266,21 @@ export function DormBoardApp() {
               starredOnly: !prev.starredOnly,
             }))
           }
+          onSetDueFilter={(dueFilter) =>
+            setFilters((prev) => ({ ...prev, dueFilter }))
+          }
           onToggleColor={handleToggleColorFilter}
           onToggleTag={handleToggleTagFilter}
           onClearFilters={clearFilters}
           onNewNote={() => openNewNote()}
+          onOpenAiImport={() => setAiImportOpen(true)}
+          onOpenAchievements={() => setAchievementsOpen(true)}
           onOpenImportExport={() => openBackupModal("json")}
           onOpenShare={() => setShareOpen(true)}
           onUndo={undo}
           onZoomChange={setZoom}
+          onThemeChange={setTheme}
+          onSortChange={setSortBy}
           onViewModeChange={(viewMode) =>
             updateBoard(activeBoard.id, { viewMode })
           }
@@ -254,6 +295,7 @@ export function DormBoardApp() {
           filters={filters}
           availableTags={availableTags}
           searchOpen={mobileSearchOpen}
+          isReadOnly={isReadOnlySnapshot}
           onToggleSearch={() => setMobileSearchOpen((v) => !v)}
           onSearchChange={(search) =>
             setFilters((prev) => ({ ...prev, search }))
@@ -265,9 +307,14 @@ export function DormBoardApp() {
               starredOnly: !prev.starredOnly,
             }))
           }
+          onSetDueFilter={(dueFilter) =>
+            setFilters((prev) => ({ ...prev, dueFilter }))
+          }
           onToggleTag={handleToggleTagFilter}
           onClearFilters={clearFilters}
           onOpenFilterDrawer={() => setFilterDrawerOpen(true)}
+          onOpenAiImport={() => setAiImportOpen(true)}
+          onOpenAchievements={() => setAchievementsOpen(true)}
         />
 
         {/* Corkboard / Column Canvas */}
@@ -277,12 +324,18 @@ export function DormBoardApp() {
           totalBoardNotesCount={boardNotes.length}
           filters={filters}
           zoom={state.zoom}
+          theme={state.theme}
           isReadOnly={isReadOnlySnapshot}
+          recentlyCompletedNoteId={recentlyCompletedNoteId}
           onZoomChange={setZoom}
           onQuickAdd={(colId) => openNewNote(colId)}
           onClearFilters={clearFilters}
           onToggleChecklist={toggleChecklistItem}
           onSetChecklistIndent={setChecklistItemIndent}
+          onResetChecklist={resetNoteChecklist}
+          onToggleLock={toggleLockNote}
+          onDuplicate={duplicateNote}
+          onSaveTemplate={saveNoteAsTemplate}
           onToggleStar={toggleStar}
           onChangeColor={(noteId, color) => updateNote(noteId, { color })}
           onEditNote={openEditNote}
@@ -327,11 +380,28 @@ export function DormBoardApp() {
           editingNote={editingNote}
           defaultColumnId={defaultNoteColumnId}
           columns={activeBoard.columns}
+          templates={state.templates}
+          onDeleteTemplate={deleteTemplate}
           onClose={() => setNoteModalOpen(false)}
           onSave={handleSaveNote}
           onTrash={trashNote}
         />
       )}
+
+      {aiImportOpen && (
+        <AiImportModal
+          open={aiImportOpen}
+          board={activeBoard}
+          onClose={() => setAiImportOpen(false)}
+          onImportNotes={importAiNotes}
+        />
+      )}
+
+      <AchievementsModal
+        open={achievementsOpen}
+        achievements={state.achievements}
+        onClose={() => setAchievementsOpen(false)}
+      />
 
       {boardManagerOpen && (
         <BoardManagerModal
@@ -397,6 +467,9 @@ export function DormBoardApp() {
           onSelectBoard={setActiveBoard}
           onEditNote={openEditNote}
           onNewNote={() => openNewNote()}
+          onOpenAiImport={() => setAiImportOpen(true)}
+          onOpenAchievements={() => setAchievementsOpen(true)}
+          onCycleTheme={handleCycleTheme}
           onUndo={undo}
           onOpenImportExport={() => openBackupModal("json")}
           onOpenShare={() => setShareOpen(true)}

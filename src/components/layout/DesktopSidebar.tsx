@@ -8,11 +8,19 @@ import {
   Plus,
   Settings2,
   Share2,
+  Sparkles,
   Trash2,
+  Trophy,
 } from "lucide-react";
 import { PrivacyBadge } from "@/components/ui/PrivacyBadge";
+import { BOARD_THEMES } from "@/lib/themes";
 import { getTagDotColor } from "@/lib/utils";
-import type { BoardItem, FilterState, StorageStats } from "@/types/dormboard";
+import type {
+  BoardItem,
+  BoardTheme,
+  FilterState,
+  StorageStats,
+} from "@/types/dormboard";
 
 interface DesktopSidebarProps {
   boards: BoardItem[];
@@ -22,12 +30,18 @@ interface DesktopSidebarProps {
   filters: FilterState;
   storageStats: StorageStats;
   cloudConnected: boolean;
+  theme?: BoardTheme;
+  achievementsUnlocked: number;
+  achievementsTotal: number;
   archivedCount: number;
   trashedCount: number;
   isReadOnly: boolean;
   onSelectBoard: (boardId: string) => void;
   onOpenBoardManager: () => void;
   onToggleTag: (tag: string) => void;
+  onOpenAiImport: () => void;
+  onOpenAchievements: () => void;
+  onThemeChange: (theme: BoardTheme) => void;
   onOpenImportExport: (tab?: "json" | "cloud") => void;
   onOpenShare: () => void;
   onOpenArchiveTrash: () => void;
@@ -41,12 +55,18 @@ export function DesktopSidebar({
   filters,
   storageStats,
   cloudConnected,
+  theme = "cork",
+  achievementsUnlocked,
+  achievementsTotal,
   archivedCount,
   trashedCount,
   isReadOnly,
   onSelectBoard,
   onOpenBoardManager,
   onToggleTag,
+  onOpenAiImport,
+  onOpenAchievements,
+  onThemeChange,
   onOpenImportExport,
   onOpenShare,
   onOpenArchiveTrash,
@@ -185,6 +205,28 @@ export function DesktopSidebar({
         <div className="space-y-1 pt-2 border-t border-slate-200/70">
           <button
             type="button"
+            onClick={onOpenAiImport}
+            disabled={isReadOnly}
+            className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-40 active:scale-[0.99] transition"
+          >
+            <Sparkles className="h-4 w-4 text-teal-700" />
+            AI Quick-Import (JSON)
+          </button>
+          <button
+            type="button"
+            onClick={onOpenAchievements}
+            className="w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-white/80 hover:text-slate-900 active:scale-[0.99] transition"
+          >
+            <span className="flex items-center gap-2.5">
+              <Trophy className="h-4 w-4 text-amber-600" />
+              Achievements
+            </span>
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+              {achievementsUnlocked}/{achievementsTotal}
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={onOpenBoardManager}
             disabled={isReadOnly}
             className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-white/80 hover:text-slate-900 disabled:opacity-40 active:scale-[0.99] transition"
@@ -211,6 +253,30 @@ export function DesktopSidebar({
               </span>
             )}
           </button>
+
+          {/* Theme Selector */}
+          <div className="px-2.5 pt-2">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              Board Theme
+            </div>
+            <div className="flex items-center gap-2">
+              {BOARD_THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onThemeChange(t.id)}
+                  title={t.label}
+                  aria-label={`Select ${t.label} theme`}
+                  className={`h-6 w-6 rounded-full border transition ${
+                    theme === t.id
+                      ? "ring-2 ring-teal-700 ring-offset-2 border-slate-900 scale-105"
+                      : "border-slate-300 hover:scale-105"
+                  }`}
+                  style={{ backgroundColor: t.swatch }}
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 

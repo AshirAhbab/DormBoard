@@ -1,13 +1,19 @@
+import { createEmptyAchievements } from "@/lib/achievements";
 import { createInitialEmptyState } from "@/lib/seed";
 import { createId, normalizeTag } from "@/lib/utils";
 import type {
+  AchievementsState,
   BoardItem,
+  BoardTheme,
   BoardViewMode,
   ChecklistItem,
   ColumnItem,
+  CompletionBadge,
   DormBoardStateV1,
   NoteItem,
+  NoteSortBy,
   NoteStatus,
+  NoteTemplate,
   PinStyle,
   StickyColor,
 } from "@/types/dormboard";
@@ -24,6 +30,14 @@ const VALID_COLORS = new Set<StickyColor>([
 const VALID_PINS = new Set<PinStyle>(["pin", "tape", "clip"]);
 const VALID_STATUSES = new Set<NoteStatus>(["active", "archived", "trashed"]);
 const VALID_VIEWS = new Set<BoardViewMode>(["columns", "grid"]);
+const VALID_THEMES = new Set<BoardTheme>(["cork", "dark", "cream", "sage"]);
+const VALID_SORTS = new Set<NoteSortBy>([
+  "manual",
+  "due",
+  "progress",
+  "color",
+  "updated",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -89,6 +103,74 @@ function sanitizeChecklist(rawChecklist: unknown): ChecklistItem[] {
   return items;
 }
 
+function sanitizeCompletionBadge(raw: unknown): CompletionBadge | undefined {
+  if (!isRecord(raw)) return undefined;
+  const label = asString(raw.label).trim();
+  const emoji = asString(raw.emoji, "✅").trim() || "✅";
+  if (!label) return undefined;
+  return { emoji, label: label.slice(0, 32) };
+}
+
+function sanitizeTemplates(rawTemplates: unknown): NoteTemplate[] {
+  if (!Array.isArray(rawTemplates)) return [];
+  return rawTemplates
+    .filter(isRecord)
+    .map((t, idx) => {
+      const rawColor = asString(t.color, "yellow") as StickyColor;
+      const rawPin = asString(t.pinStyle, "pin") as PinStyle;
+      const tags = Array.isArray(t.tags)
+        ? Array.from(
+            new Set(
+              t.tags
+                .filter((tag): tag is string => typeof tag === "string")
+                .map(normalizeTag)
+                .filter(Boolean)
+            )
+          )
+        : [];
+      const checklist = Array.isArray(t.checklist)
+        ? t.checklist
+            .filter(isRecord)
+            .map((c, i) => ({
+              text: asString(c.text).trim(),
+              indent: (i > 0 && c.indent === 1 ? 1 : 0) as 0 | 1,
+            }))
+            .filter((c) => c.text.length > 0)
+        : [];
+      return {
+        id: asString(t.id, createId("tpl")),
+        name:
+          asString(t.name, `Template ${idx + 1}`).trim() ||
+          `Template ${idx + 1}`,
+        emoji: asString(t.emoji).trim() || undefined,
+        body: asString(t.body).trim() || undefined,
+        color: VALID_COLORS.has(rawColor) ? rawColor : "yellow",
+        pinStyle: VALID_PINS.has(rawPin) ? rawPin : "pin",
+        checklist,
+        tags,
+        completionBadge: sanitizeCompletionBadge(t.completionBadge),
+      };
+    });
+}
+
+function sanitizeAchievements(raw: unknown): AchievementsState {
+  if (!isRecord(raw)) return createEmptyAchievements();
+  const unlockedIds = Array.isArray(raw.unlockedIds)
+    ? Array.from(
+        new Set(raw.unlockedIds.filter((x): x is string => typeof x === "string"))
+      )
+    : [];
+  const totalTasksCompleted =
+    typeof raw.totalTasksCompleted === "number" && raw.totalTasksCompleted >= 0
+      ? Math.floor(raw.totalTasksCompleted)
+      : 0;
+  return {
+    unlockedIds,
+    totalTasksCompleted,
+    lastUpdatedAt: asString(raw.lastUpdatedAt, new Date().toISOString()),
+  };
+}
+
 export function sanitizeNote(
   raw: unknown,
   boards: BoardItem[],
@@ -133,6 +215,8 @@ export function sanitizeNote(
     dueDateISO: asString(raw.dueDateISO).trim() || undefined,
     assignee: asString(raw.assignee).trim() || undefined,
     starred: Boolean(raw.starred),
+    locked: Boolean(raw.locked),
+    completionBadge: sanitizeCompletionBadge(raw.completionBadge),
     order: typeof raw.order === "number" ? raw.order : idx,
     status: VALID_STATUSES.has(rawStatus) ? rawStatus : "active",
     createdAt: asString(raw.createdAt, now),
@@ -182,13 +266,19 @@ export function migrateToLatestState(raw: unknown): DormBoardStateV1 {
 
   const rawZoom = typeof raw.zoom === "number" ? raw.zoom : 1;
   const zoom = Math.min(1.25, Math.max(0.75, rawZoom));
+  const rawTheme = asString(raw.theme, "cork") as BoardTheme;
+  const rawSort = asString(raw.sortBy, "manual") as NoteSortBy;
 
   return {
     version: 1,
     activeBoardId,
     zoom,
+    theme: VALID_THEMES.has(rawTheme) ? rawTheme : "cork",
+    sortBy: VALID_SORTS.has(rawSort) ? rawSort : "manual",
     boards,
     notes,
+    templates: sanitizeTemplates(raw.templates),
+    achievements: sanitizeAchievements(raw.achievements),
     lastModified: asString(raw.lastModified, new Date().toISOString()),
   };
 }
@@ -278,11 +368,32 @@ export function mergeImportedState(
       ? incoming.activeBoardId
       : current.activeBoardId;
 
+  const templateMap = new Map<string, NoteTemplate>();
+  for (const t of current.templates ?? []) templateMap.set(t.id, t);
+  for (const t of incoming.templates ?? []) templateMap.set(t.id, t);
+
+  const curAch = current.achievements ?? createEmptyAchievements();
+  const incAch = incoming.achievements ?? createEmptyAchievements();
+  const mergedAchievements: AchievementsState = {
+    unlockedIds: Array.from(
+      new Set([...curAch.unlockedIds, ...incAch.unlockedIds])
+    ),
+    totalTasksCompleted: Math.max(
+      curAch.totalTasksCompleted,
+      incAch.totalTasksCompleted
+    ),
+    lastUpdatedAt: new Date().toISOString(),
+  };
+
   return {
     ...current,
     activeBoardId: nextActiveBoardId,
+    theme: current.theme ?? incoming.theme ?? "cork",
+    sortBy: current.sortBy ?? incoming.sortBy ?? "manual",
     boards: mergedBoards,
     notes: Array.from(noteMap.values()),
+    templates: Array.from(templateMap.values()),
+    achievements: mergedAchievements,
     lastModified: new Date().toISOString(),
   };
 }

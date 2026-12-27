@@ -1,6 +1,9 @@
 "use client";
 
 import {
+  AlertCircle,
+  ArrowUpDown,
+  Calendar,
   Columns3,
   Command,
   Download,
@@ -10,15 +13,21 @@ import {
   Plus,
   Search,
   Share2,
+  Sparkles,
   Star,
+  Trophy,
   Undo2,
   X,
 } from "lucide-react";
+import { BOARD_THEMES } from "@/lib/themes";
 import { STICKY_COLORS, getTagDotColor } from "@/lib/utils";
 import type {
   BoardItem,
+  BoardTheme,
   BoardViewMode,
+  DueFilterMode,
   FilterState,
+  NoteSortBy,
   StickyColor,
   StorageStats,
 } from "@/types/dormboard";
@@ -28,6 +37,9 @@ interface TopToolbarProps {
   filters: FilterState;
   availableTags: { tag: string; count: number }[];
   zoom: number;
+  theme?: BoardTheme;
+  sortBy?: NoteSortBy;
+  achievementsCount: number;
   undoCount: number;
   storageStats: StorageStats;
   isFilterDrawerOpen: boolean;
@@ -35,14 +47,19 @@ interface TopToolbarProps {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   onSearchChange: (value: string) => void;
   onToggleStarred: () => void;
+  onSetDueFilter: (mode: DueFilterMode) => void;
   onToggleColor: (color: StickyColor) => void;
   onToggleTag: (tag: string) => void;
   onClearFilters: () => void;
   onNewNote: () => void;
+  onOpenAiImport: () => void;
+  onOpenAchievements: () => void;
   onOpenImportExport: () => void;
   onOpenShare: () => void;
   onUndo: () => void;
   onZoomChange: (nextZoom: number) => void;
+  onThemeChange: (theme: BoardTheme) => void;
+  onSortChange: (sort: NoteSortBy) => void;
   onViewModeChange: (mode: BoardViewMode) => void;
   onToggleFilterDrawer: () => void;
   onOpenCommandPalette: () => void;
@@ -53,6 +70,9 @@ export function TopToolbar({
   filters,
   availableTags,
   zoom,
+  theme = "cork",
+  sortBy = "manual",
+  achievementsCount,
   undoCount,
   storageStats,
   isFilterDrawerOpen,
@@ -60,20 +80,26 @@ export function TopToolbar({
   searchInputRef,
   onSearchChange,
   onToggleStarred,
+  onSetDueFilter,
   onToggleColor,
   onToggleTag,
   onClearFilters,
   onNewNote,
+  onOpenAiImport,
+  onOpenAchievements,
   onOpenImportExport,
   onOpenShare,
   onUndo,
   onZoomChange,
+  onThemeChange,
+  onSortChange,
   onViewModeChange,
   onToggleFilterDrawer,
   onOpenCommandPalette,
 }: TopToolbarProps) {
   const activeFilterCount =
     (filters.starredOnly ? 1 : 0) +
+    (filters.dueFilter && filters.dueFilter !== "all" ? 1 : 0) +
     filters.colors.length +
     filters.tags.length;
 
@@ -202,6 +228,29 @@ export function TopToolbar({
             <span className="hidden xl:inline">Undo</span>
           </button>
 
+          {/* AI JSON Import button (1A) */}
+          <button
+            type="button"
+            onClick={onOpenAiImport}
+            disabled={isReadOnly}
+            title="Create notes from AI JSON"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-100 disabled:opacity-40 active:scale-[0.99] transition"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+            <span className="hidden xl:inline">AI Import</span>
+          </button>
+
+          {/* Achievements Trophy button (Tablet quick access) */}
+          <button
+            type="button"
+            onClick={onOpenAchievements}
+            title="Achievements & Milestones"
+            className="inline-flex lg:hidden items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 active:scale-[0.99] transition"
+          >
+            <Trophy className="h-3.5 w-3.5 text-amber-600" />
+            <span>{achievementsCount}</span>
+          </button>
+
           {/* Import/Export */}
           <button
             type="button"
@@ -209,7 +258,7 @@ export function TopToolbar({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:scale-[0.99] transition"
           >
             <Download className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Import / Export</span>
+            <span className="hidden md:inline">Backup</span>
           </button>
 
           {/* Tablet Filter Drawer Toggle */}
@@ -329,6 +378,36 @@ export function TopToolbar({
           Starred
         </button>
 
+        {/* Due Today & Overdue Smart Filters (4C) */}
+        <button
+          type="button"
+          onClick={() =>
+            onSetDueFilter(filters.dueFilter === "today" ? "all" : "today")
+          }
+          className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-[0.99] ${
+            filters.dueFilter === "today"
+              ? "border-teal-600 bg-teal-50 text-teal-900"
+              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <Calendar className="h-3 w-3 text-teal-700" />
+          Due Today
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onSetDueFilter(filters.dueFilter === "overdue" ? "all" : "overdue")
+          }
+          className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-[0.99] ${
+            filters.dueFilter === "overdue"
+              ? "border-rose-500 bg-rose-50 text-rose-900"
+              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <AlertCircle className="h-3 w-3 text-rose-600" />
+          Overdue
+        </button>
+
         {/* Quick color dots (Desktop) */}
         <div className="hidden lg:flex items-center gap-1 pl-1 border-l border-slate-200">
           {STICKY_COLORS.map((c) => {
@@ -383,6 +462,46 @@ export function TopToolbar({
             Reset
           </button>
         )}
+
+        {/* Right-aligned Sort & Theme Controls (4H & 4I) */}
+        <div className="ml-auto flex items-center gap-2 shrink-0 pl-2">
+          <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs">
+            <ArrowUpDown className="h-3 w-3 text-slate-500" />
+            <select
+              aria-label="Sort notes"
+              value={sortBy}
+              onChange={(e) => onSortChange(e.target.value as NoteSortBy)}
+              className="bg-transparent py-0.5 text-xs font-semibold text-slate-700 focus:outline-none"
+            >
+              <option value="manual">Manual Order</option>
+              <option value="due">Due Date</option>
+              <option value="progress">Completion %</option>
+              <option value="color">Note Color</option>
+              <option value="updated">Last Updated</option>
+            </select>
+          </div>
+
+          <div
+            className="hidden md:flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1"
+            title="Board surface theme"
+          >
+            {BOARD_THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onThemeChange(t.id)}
+                title={t.label}
+                aria-label={`Switch theme to ${t.label}`}
+                className={`h-4 w-4 rounded-full border transition ${
+                  theme === t.id
+                    ? "ring-2 ring-teal-700 ring-offset-1 border-slate-900 scale-110"
+                    : "border-slate-300 hover:scale-105"
+                }`}
+                style={{ backgroundColor: t.swatch }}
+              />
+            ))}
+          </div>
+        </div>
       </div>
     </header>
   );

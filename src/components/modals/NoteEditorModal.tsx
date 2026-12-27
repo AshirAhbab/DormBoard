@@ -1,14 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { CornerDownRight, Plus, Star, Trash2, Undo2, X } from "lucide-react";
+import {
+  Award,
+  CornerDownRight,
+  Lock,
+  Plus,
+  Sparkles,
+  Star,
+  Trash2,
+  Undo2,
+  Unlock,
+  X,
+} from "lucide-react";
 import { useSwipeIndent } from "@/hooks/useSwipeIndent";
+import { BUILTIN_TEMPLATES } from "@/lib/aiImport";
 import { STICKY_COLORS, createId, parseTagsInput } from "@/lib/utils";
 import type { NoteDraftInput } from "@/hooks/useDormBoard";
 import type {
   ChecklistItem,
   ColumnItem,
+  CompletionBadge,
   NoteItem,
+  NoteTemplate,
   PinStyle,
   StickyColor,
 } from "@/types/dormboard";
@@ -18,10 +32,19 @@ interface NoteEditorModalProps {
   editingNote: NoteItem | null;
   defaultColumnId?: string;
   columns: ColumnItem[];
+  templates?: NoteTemplate[];
+  onDeleteTemplate?: (templateId: string) => void;
   onClose: () => void;
   onSave: (draft: NoteDraftInput, editingId?: string) => void;
   onTrash?: (noteId: string) => void;
 }
+
+const BADGE_PRESETS: CompletionBadge[] = [
+  { emoji: "✅", label: "Completed" },
+  { emoji: "🔥", label: "Crushed It" },
+  { emoji: "🚀", label: "Shipped" },
+  { emoji: "⭐", label: "Done" },
+];
 
 const EMOJI_PRESETS = ["📌", "📚", "🧹", "🍕", "🎒", "🛒", "💻", "📦", "⚡", "📝"];
 
@@ -120,6 +143,8 @@ export function NoteEditorModal({
   editingNote,
   defaultColumnId,
   columns,
+  templates = [],
+  onDeleteTemplate,
   onClose,
   onSave,
   onTrash,
@@ -137,6 +162,13 @@ export function NoteEditorModal({
   const [dueDateISO, setDueDateISO] = useState(editingNote?.dueDateISO ?? "");
   const [assignee, setAssignee] = useState(editingNote?.assignee ?? "");
   const [starred, setStarred] = useState(editingNote?.starred ?? false);
+  const [locked, setLocked] = useState(editingNote?.locked ?? false);
+  const [badgeEmoji, setBadgeEmoji] = useState(
+    editingNote?.completionBadge?.emoji ?? "✅"
+  );
+  const [badgeLabel, setBadgeLabel] = useState(
+    editingNote?.completionBadge?.label ?? ""
+  );
   const [checklist, setChecklist] = useState<ChecklistItem[]>(
     editingNote?.checklist ?? []
   );
@@ -203,11 +235,43 @@ export function NoteEditorModal({
         dueDateISO: dueDateISO.trim() || undefined,
         assignee: assignee.trim() || undefined,
         starred,
+        locked,
+        completionBadge: badgeLabel.trim()
+          ? {
+              emoji: badgeEmoji.trim() || "✅",
+              label: badgeLabel.trim(),
+            }
+          : undefined,
       },
       editingNote?.id
     );
     onClose();
   };
+
+  const applyTemplate = (tpl: NoteTemplate) => {
+    setTitle(tpl.name);
+    setEmoji(tpl.emoji ?? "📌");
+    setBody(tpl.body ?? "");
+    setColor(tpl.color);
+    setPinStyle(tpl.pinStyle);
+    setTagsRaw(tpl.tags.join(" "));
+    setBadgeEmoji(tpl.completionBadge?.emoji ?? "✅");
+    setBadgeLabel(tpl.completionBadge?.label ?? "");
+    setChecklist(
+      tpl.checklist.map((c, idx) => ({
+        id: createId("chk"),
+        text: c.text,
+        done: false,
+        indent: idx > 0 && c.indent === 1 ? 1 : 0,
+      }))
+    );
+    setError(null);
+  };
+
+  const allTemplates: { tpl: NoteTemplate; custom: boolean }[] = [
+    ...templates.map((tpl) => ({ tpl, custom: true })),
+    ...BUILTIN_TEMPLATES.map((tpl) => ({ tpl, custom: false })),
+  ];
 
   return (
     <div
@@ -222,6 +286,19 @@ export function NoteEditorModal({
             {editingNote ? "Edit Sticky Note" : "Pin a New Note"}
           </h2>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLocked((l) => !l)}
+              aria-label={locked ? "Unlock note" : "Lock note"}
+              title={locked ? "Locked (click to unlock)" : "Lock note"}
+              className={`rounded-xl p-2 transition ${
+                locked
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-400 hover:bg-slate-100"
+              }`}
+            >
+              {locked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+            </button>
             <button
               type="button"
               onClick={() => setStarred((s) => !s)}
@@ -249,6 +326,43 @@ export function NoteEditorModal({
           {error && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
               {error}
+            </div>
+          )}
+
+          {/* Quick Template Picker when creating a new note (4D) */}
+          {!editingNote && allTemplates.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white/80 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+                Start from Template
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {allTemplates.map(({ tpl, custom }) => (
+                  <div
+                    key={tpl.id}
+                    className="inline-flex items-center rounded-full border border-slate-200 bg-white text-xs font-medium text-slate-800 hover:border-teal-600"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applyTemplate(tpl)}
+                      className="px-2.5 py-1 hover:text-teal-900"
+                    >
+                      {tpl.emoji ? `${tpl.emoji} ` : ""}
+                      {tpl.name}
+                    </button>
+                    {custom && onDeleteTemplate && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTemplate(tpl.id)}
+                        aria-label={`Delete template ${tpl.name}`}
+                        className="pr-2 text-slate-400 hover:text-rose-600"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -376,16 +490,21 @@ export function NoteEditorModal({
             </div>
           </div>
 
-          {/* Body Note */}
+          {/* Body Note (with Markdown support) */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Quick Note (optional)
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-semibold text-slate-700">
+                Quick Note (optional)
+              </label>
+              <span className="text-[10px] text-slate-500">
+                Supports **bold**, *italic*, `code`, links &amp; - bullets
+              </span>
+            </div>
             <textarea
               rows={2}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              placeholder="Collecting $8 each from everyone..."
+              placeholder="Collecting $8 each · **Bring sodas!**"
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
             />
           </div>
@@ -544,6 +663,49 @@ export function NoteEditorModal({
               placeholder="#room304 #academics #errands"
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
             />
+          </div>
+
+          {/* Custom Completion Badge (3A) */}
+          <div className="rounded-2xl border border-slate-200 bg-white/80 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <Award className="h-3.5 w-3.5 text-emerald-700" />
+                Custom 100% Completion Badge (optional)
+              </label>
+              <div className="flex gap-1">
+                {BADGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setBadgeEmoji(preset.emoji);
+                      setBadgeLabel(preset.label);
+                    }}
+                    className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:border-emerald-600"
+                  >
+                    {preset.emoji} {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={badgeEmoji}
+                onChange={(e) => setBadgeEmoji(e.target.value)}
+                maxLength={4}
+                aria-label="Completion badge emoji"
+                className="w-11 text-center rounded-xl border border-slate-200 bg-white py-1.5 text-sm"
+              />
+              <input
+                type="text"
+                value={badgeLabel}
+                onChange={(e) => setBadgeLabel(e.target.value)}
+                placeholder="Default: Completed (or enter custom text...)"
+                maxLength={32}
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+              />
+            </div>
           </div>
 
           {/* Footer Actions */}

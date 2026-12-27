@@ -24,8 +24,10 @@ import { BoardColumn } from "@/components/board/BoardColumn";
 import { DragOverlayCard } from "@/components/board/DragOverlayCard";
 import { StickyNoteCard } from "@/components/board/StickyNoteCard";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { getThemeMeta } from "@/lib/themes";
 import type {
   BoardItem,
+  BoardTheme,
   FilterState,
   NoteItem,
   StickyColor,
@@ -37,12 +39,18 @@ interface BoardCanvasProps {
   totalBoardNotesCount: number;
   filters: FilterState;
   zoom: number;
+  theme?: BoardTheme;
   isReadOnly: boolean;
+  recentlyCompletedNoteId: string | null;
   onZoomChange: (nextZoom: number) => void;
   onQuickAdd: (columnId?: string) => void;
   onClearFilters: () => void;
   onToggleChecklist: (noteId: string, itemId: string) => void;
   onSetChecklistIndent: (noteId: string, itemId: string, indent: 0 | 1) => void;
+  onResetChecklist: (noteId: string) => void;
+  onToggleLock: (noteId: string) => void;
+  onDuplicate: (noteId: string) => void;
+  onSaveTemplate: (noteId: string) => void;
   onToggleStar: (noteId: string) => void;
   onChangeColor: (noteId: string, color: StickyColor) => void;
   onEditNote: (note: NoteItem) => void;
@@ -57,12 +65,18 @@ export function BoardCanvas({
   totalBoardNotesCount,
   filters,
   zoom,
+  theme = "cork",
   isReadOnly,
+  recentlyCompletedNoteId,
   onZoomChange,
   onQuickAdd,
   onClearFilters,
   onToggleChecklist,
   onSetChecklistIndent,
+  onResetChecklist,
+  onToggleLock,
+  onDuplicate,
+  onSaveTemplate,
   onToggleStar,
   onChangeColor,
   onEditNote,
@@ -120,8 +134,11 @@ export function BoardCanvas({
   const hasActiveFilter =
     Boolean(filters.search) ||
     filters.starredOnly ||
+    (filters.dueFilter && filters.dueFilter !== "all") ||
     filters.colors.length > 0 ||
     filters.tags.length > 0;
+
+  const themeMeta = getThemeMeta(theme);
 
   // Masonry column count driven by viewport & zoom without leaving row-height gaps
   const masonryColCount =
@@ -170,7 +187,9 @@ export function BoardCanvas({
   }
 
   return (
-    <main className="relative flex-1 overflow-y-auto corkboard-surface p-3 sm:p-5 lg:p-6 pb-24 sm:pb-16">
+    <main
+      className={`relative flex-1 overflow-y-auto ${themeMeta.canvasClass} p-3 sm:p-5 lg:p-6 pb-24 sm:pb-16`}
+    >
       {/* Empty Board or Empty Search State */}
       {notes.length === 0 ? (
         <div className="mx-auto mt-10 max-w-md rounded-3xl border border-amber-950/15 bg-[#FAF7F2]/95 p-6 text-center shadow-xl backdrop-blur-sm">
@@ -239,8 +258,13 @@ export function BoardCanvas({
                     columns={sortedColumns}
                     showColumnBadge
                     isReadOnly={isReadOnly}
+                    justCompleted={recentlyCompletedNoteId === note.id}
                     onToggleChecklist={onToggleChecklist}
                     onSetChecklistIndent={onSetChecklistIndent}
+                    onResetChecklist={onResetChecklist}
+                    onToggleLock={onToggleLock}
+                    onDuplicate={onDuplicate}
+                    onSaveTemplate={onSaveTemplate}
                     onToggleStar={onToggleStar}
                     onChangeColor={onChangeColor}
                     onEdit={onEditNote}
@@ -272,9 +296,14 @@ export function BoardCanvas({
                     notes={colNotes}
                     zoom={zoom}
                     isReadOnly={isReadOnly}
+                    recentlyCompletedNoteId={recentlyCompletedNoteId}
                     onQuickAdd={(colId) => onQuickAdd(colId)}
                     onToggleChecklist={onToggleChecklist}
                     onSetChecklistIndent={onSetChecklistIndent}
+                    onResetChecklist={onResetChecklist}
+                    onToggleLock={onToggleLock}
+                    onDuplicate={onDuplicate}
+                    onSaveTemplate={onSaveTemplate}
                     onToggleStar={onToggleStar}
                     onChangeColor={onChangeColor}
                     onEditNote={onEditNote}
@@ -307,8 +336,13 @@ export function BoardCanvas({
                         showColumnBadge
                         zoom={zoom}
                         isReadOnly={isReadOnly}
+                        justCompleted={recentlyCompletedNoteId === note.id}
                         onToggleChecklist={onToggleChecklist}
                         onSetChecklistIndent={onSetChecklistIndent}
+                        onResetChecklist={onResetChecklist}
+                        onToggleLock={onToggleLock}
+                        onDuplicate={onDuplicate}
+                        onSaveTemplate={onSaveTemplate}
                         onToggleStar={onToggleStar}
                         onChangeColor={onChangeColor}
                         onEdit={onEditNote}
@@ -323,7 +357,11 @@ export function BoardCanvas({
                       <button
                         type="button"
                         onClick={() => onQuickAdd()}
-                        className="flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-amber-950/25 bg-[#FAF7F2]/45 p-5 text-sm font-semibold text-amber-950/80 hover:bg-[#FAF7F2]/75 hover:border-teal-700 hover:text-teal-900 active:scale-[0.99] transition"
+                        className={`flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-5 text-sm font-semibold active:scale-[0.99] transition ${
+                      themeMeta.isDark
+                        ? "border-slate-600/80 bg-slate-800/45 text-slate-200 hover:bg-slate-800/75 hover:border-teal-400 hover:text-teal-300"
+                        : "border-amber-950/25 bg-[#FAF7F2]/45 text-amber-950/80 hover:bg-[#FAF7F2]/75 hover:border-teal-700 hover:text-teal-900"
+                    }`}
                       >
                         <Plus className="h-5 w-5" />
                         Quick Note

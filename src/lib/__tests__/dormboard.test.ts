@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { evaluateAchievements } from "../achievements";
+import { parseAiNotesJson } from "../aiImport";
 import { shouldApplyPulledState } from "../cloudSync";
 import { mergeImportedState, migrateToLatestState } from "../migrations";
 import { createInitialEmptyState, createSeedState } from "../seed";
 import { decodeBoardSnapshot, encodeBoardSnapshot } from "../share";
 import { calculateStorageStats } from "../storage";
-import { parseTagsInput } from "../utils";
+import { getNoteProgress, isDueToday, isOverdue, parseTagsInput } from "../utils";
 
 test("createInitialEmptyState starts with zero notes and one clean board", () => {
   const empty = createInitialEmptyState();
@@ -179,4 +181,63 @@ test("shouldApplyPulledState applies newer remote notes or replaces untouched em
   newerRemote.lastModified = "2026-12-27T13:00:00.000Z";
   newerRemote.notes[0] = { ...newerRemote.notes[0], title: "Updated from Phone" };
   assert.equal(shouldApplyPulledState(populatedLocal, newerRemote), true);
+});
+
+test("parseAiNotesJson strips markdown code fences and creates sanitized notes", () => {
+  const empty = createInitialEmptyState();
+  const board = empty.boards[0];
+  const aiOutput = [
+    "```json",
+    JSON.stringify({
+      notes: [
+        {
+          title: "AI Generated Plan",
+          emoji: "🤖",
+          color: "mint",
+          tags: ["ai", "#plan"],
+          completionBadge: { emoji: "🚀", label: "Launched" },
+          checklist: [
+            { text: "Step 1", done: false, indent: 0 },
+            { text: "Sub-step 1a", done: false, indent: 1 },
+          ],
+        },
+      ],
+    }),
+    "```",
+  ].join("\n");
+
+  const parsed = parseAiNotesJson(aiOutput, board, board.columns[0].id);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].title, "AI Generated Plan");
+  assert.equal(parsed[0].checklist[1].indent, 1);
+  assert.equal(parsed[0].completionBadge?.label, "Launched");
+});
+
+test("evaluateAchievements unlocks milestones and tracks task progress", () => {
+  const state = createSeedState();
+  const { nextAchievements, newlyUnlocked } = evaluateAchievements(
+    state,
+    undefined,
+    { deltaCompleted: 12, cloudConnected: true }
+  );
+  assert.equal(nextAchievements.totalTasksCompleted, 12);
+  assert.ok(nextAchievements.unlockedIds.includes("first_note"));
+  assert.ok(nextAchievements.unlockedIds.includes("tasks_10"));
+  assert.ok(nextAchievements.unlockedIds.includes("boards_3"));
+  assert.ok(nextAchievements.unlockedIds.includes("cloud_synced"));
+  assert.ok(newlyUnlocked.length >= 4);
+});
+
+test("getNoteProgress and due-date helpers compute completion and due flags accurately", () => {
+  const seed = createSeedState();
+  const note = seed.notes[0]; // 1 done of 3
+  const progress = getNoteProgress(note);
+  assert.equal(progress.done, 1);
+  assert.equal(progress.total, 3);
+  assert.equal(progress.percent, 33);
+  assert.equal(progress.isComplete, false);
+
+  assert.equal(isDueToday("2026-12-27", "2026-12-27"), true);
+  assert.equal(isOverdue("2026-12-26", "2026-12-27"), true);
+  assert.equal(isOverdue("2026-12-28", "2026-12-27"), false);
 });

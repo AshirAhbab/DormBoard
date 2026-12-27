@@ -12,11 +12,22 @@ export type BoardViewMode = "columns" | "grid";
 
 export type NoteStatus = "active" | "archived" | "trashed";
 
+export type BoardTheme = "cork" | "dark" | "cream" | "sage";
+
+export type NoteSortBy = "manual" | "due" | "progress" | "color" | "updated";
+
+export type DueFilterMode = "all" | "today" | "overdue";
+
 export interface ChecklistItem {
   id: string;
   text: string;
   done: boolean;
   indent?: 0 | 1;
+}
+
+export interface CompletionBadge {
+  emoji: string;
+  label: string;
 }
 
 export interface NoteItem {
@@ -34,11 +45,31 @@ export interface NoteItem {
   dueDateISO?: string;
   assignee?: string;
   starred: boolean;
+  locked?: boolean;
+  completionBadge?: CompletionBadge;
   order: number;
   status: NoteStatus;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;
+}
+
+export interface NoteTemplate {
+  id: string;
+  name: string;
+  emoji?: string;
+  body?: string;
+  color: StickyColor;
+  pinStyle: PinStyle;
+  checklist: { text: string; indent?: 0 | 1 }[];
+  tags: string[];
+  completionBadge?: CompletionBadge;
+}
+
+export interface AchievementsState {
+  unlockedIds: string[];
+  totalTasksCompleted: number;
+  lastUpdatedAt: string;
 }
 
 export interface ColumnItem {
@@ -62,14 +93,19 @@ export interface DormBoardStateV1 {
   version: 1;
   activeBoardId: string;
   zoom: number;
+  theme?: BoardTheme;
+  sortBy?: NoteSortBy;
   boards: BoardItem[];
   notes: NoteItem[];
+  templates?: NoteTemplate[];
+  achievements?: AchievementsState;
   lastModified: string;
 }
 
 export interface FilterState {
   search: string;
   starredOnly: boolean;
+  dueFilter?: DueFilterMode;
   colors: StickyColor[];
   tags: string[];
 }

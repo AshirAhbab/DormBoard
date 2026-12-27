@@ -1,8 +1,18 @@
 "use client";
 
-import { ChevronDown, Search, SlidersHorizontal, Star, X } from "lucide-react";
+import {
+  AlertCircle,
+  Calendar,
+  ChevronDown,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  Trophy,
+  X,
+} from "lucide-react";
 import { getTagDotColor } from "@/lib/utils";
-import type { BoardItem, FilterState } from "@/types/dormboard";
+import type { BoardItem, DueFilterMode, FilterState } from "@/types/dormboard";
 
 interface MobileHeaderProps {
   boards: BoardItem[];
@@ -10,13 +20,17 @@ interface MobileHeaderProps {
   filters: FilterState;
   availableTags: { tag: string; count: number }[];
   searchOpen: boolean;
+  isReadOnly: boolean;
   onToggleSearch: () => void;
   onSearchChange: (val: string) => void;
   onSelectBoard: (boardId: string) => void;
   onToggleStarred: () => void;
+  onSetDueFilter: (mode: DueFilterMode) => void;
   onToggleTag: (tag: string) => void;
   onClearFilters: () => void;
   onOpenFilterDrawer: () => void;
+  onOpenAiImport: () => void;
+  onOpenAchievements: () => void;
 }
 
 export function MobileHeader({
@@ -25,16 +39,21 @@ export function MobileHeader({
   filters,
   availableTags,
   searchOpen,
+  isReadOnly,
   onToggleSearch,
   onSearchChange,
   onSelectBoard,
   onToggleStarred,
+  onSetDueFilter,
   onToggleTag,
   onClearFilters,
   onOpenFilterDrawer,
+  onOpenAiImport,
+  onOpenAchievements,
 }: MobileHeaderProps) {
   const hasFilters =
     filters.starredOnly ||
+    (filters.dueFilter && filters.dueFilter !== "all") ||
     filters.colors.length > 0 ||
     filters.tags.length > 0 ||
     Boolean(filters.search);
@@ -74,8 +93,26 @@ export function MobileHeader({
           <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-slate-500" />
         </div>
 
-        {/* Quick Search & Filter */}
+        {/* Quick Search, AI Import, Trophy & Filter */}
         <div className="flex items-center gap-1 shrink-0">
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={onOpenAiImport}
+              aria-label="AI Quick Import"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-800 active:scale-[0.99]"
+            >
+              <Sparkles className="h-4 w-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenAchievements}
+            aria-label="Achievements"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700 active:scale-[0.99]"
+          >
+            <Trophy className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={onToggleSearch}
@@ -161,6 +198,36 @@ export function MobileHeader({
             }`}
           />
           Starred
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onSetDueFilter(filters.dueFilter === "today" ? "all" : "today")
+          }
+          className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-[0.99] ${
+            filters.dueFilter === "today"
+              ? "border-teal-600 bg-teal-50 text-teal-900"
+              : "border-slate-200 bg-white text-slate-700"
+          }`}
+        >
+          <Calendar className="h-3 w-3 text-teal-700" />
+          Today
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onSetDueFilter(filters.dueFilter === "overdue" ? "all" : "overdue")
+          }
+          className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-[0.99] ${
+            filters.dueFilter === "overdue"
+              ? "border-rose-500 bg-rose-50 text-rose-900"
+              : "border-slate-200 bg-white text-slate-700"
+          }`}
+        >
+          <AlertCircle className="h-3 w-3 text-rose-600" />
+          Overdue
         </button>
 
         {availableTags.map(({ tag }) => {

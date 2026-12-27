@@ -1,4 +1,4 @@
-import type { StickyColor } from "@/types/dormboard";
+import type { NoteItem, StickyColor } from "@/types/dormboard";
 
 export function getBasePath(): string {
   const raw = process.env.NEXT_PUBLIC_BASE_PATH?.trim() ?? "";
@@ -55,26 +55,62 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest("[contenteditable='true']"));
 }
 
+export function getLocalTodayISO(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function isDueToday(dueDateISO?: string, todayISO = getLocalTodayISO()): boolean {
+  if (!dueDateISO) return false;
+  return dueDateISO.slice(0, 10) === todayISO;
+}
+
+export function isOverdue(dueDateISO?: string, todayISO = getLocalTodayISO()): boolean {
+  if (!dueDateISO) return false;
+  const normalized = dueDateISO.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(normalized) && normalized < todayISO;
+}
+
+export function getNoteProgress(note: Pick<NoteItem, "checklist">): {
+  done: number;
+  total: number;
+  percent: number;
+  isComplete: boolean;
+} {
+  const total = note.checklist.length;
+  if (total === 0) {
+    return { done: 0, total: 0, percent: 0, isComplete: false };
+  }
+  const done = note.checklist.filter((c) => c.done).length;
+  const percent = Math.round((done / total) * 100);
+  return { done, total, percent, isComplete: done === total };
+}
+
 export function formatDueSummary(dueLabel?: string, dueDateISO?: string): {
   text: string;
   overdue: boolean;
+  dueToday: boolean;
 } | null {
   if (dueDateISO) {
     const parsed = new Date(`${dueDateISO}T23:59:59`);
     if (!Number.isNaN(parsed.getTime())) {
-      const now = new Date();
-      const overdue = parsed.getTime() < now.getTime();
+      const todayISO = getLocalTodayISO();
+      const overdue = isOverdue(dueDateISO, todayISO);
+      const dueToday = isDueToday(dueDateISO, todayISO);
       const display =
         dueLabel?.trim() ||
         parsed.toLocaleDateString(undefined, {
           month: "short",
           day: "numeric",
         });
-      return { text: display, overdue };
+      return { text: display, overdue, dueToday };
     }
   }
   if (dueLabel?.trim()) {
-    return { text: dueLabel.trim(), overdue: false };
+    return { text: dueLabel.trim(), overdue: false, dueToday: false };
   }
   return null;
 }

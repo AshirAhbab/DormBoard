@@ -15,7 +15,15 @@ export interface CloudSyncConfig {
 }
 
 export function getContentSyncSignature(state: DormBoardStateV1): string {
-  return JSON.stringify({ boards: state.boards, notes: state.notes });
+  return JSON.stringify({
+    boards: state.boards,
+    notes: state.notes,
+    templates: state.templates ?? [],
+    theme: state.theme ?? "cork",
+    sortBy: state.sortBy ?? "manual",
+    achievements: state.achievements?.unlockedIds ?? [],
+    totalTasksCompleted: state.achievements?.totalTasksCompleted ?? 0,
+  });
 }
 
 export function shouldApplyPulledState(

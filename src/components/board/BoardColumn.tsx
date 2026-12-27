@@ -15,9 +15,14 @@ interface BoardColumnProps {
   notes: NoteItem[];
   zoom: number;
   isReadOnly: boolean;
+  recentlyCompletedNoteId: string | null;
   onQuickAdd: (columnId: string) => void;
   onToggleChecklist: (noteId: string, itemId: string) => void;
   onSetChecklistIndent: (noteId: string, itemId: string, indent: 0 | 1) => void;
+  onResetChecklist: (noteId: string) => void;
+  onToggleLock: (noteId: string) => void;
+  onDuplicate: (noteId: string) => void;
+  onSaveTemplate: (noteId: string) => void;
   onToggleStar: (noteId: string) => void;
   onChangeColor: (noteId: string, color: StickyColor) => void;
   onEditNote: (note: NoteItem) => void;
@@ -32,9 +37,14 @@ export function BoardColumn({
   notes,
   zoom,
   isReadOnly,
+  recentlyCompletedNoteId,
   onQuickAdd,
   onToggleChecklist,
   onSetChecklistIndent,
+  onResetChecklist,
+  onToggleLock,
+  onDuplicate,
+  onSaveTemplate,
   onToggleStar,
   onChangeColor,
   onEditNote,
@@ -90,8 +100,13 @@ export function BoardColumn({
               columns={columns}
               zoom={zoom}
               isReadOnly={isReadOnly}
+              justCompleted={recentlyCompletedNoteId === note.id}
               onToggleChecklist={onToggleChecklist}
               onSetChecklistIndent={onSetChecklistIndent}
+              onResetChecklist={onResetChecklist}
+              onToggleLock={onToggleLock}
+              onDuplicate={onDuplicate}
+              onSaveTemplate={onSaveTemplate}
               onToggleStar={onToggleStar}
               onChangeColor={onChangeColor}
               onEdit={onEditNote}
