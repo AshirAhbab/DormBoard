@@ -1,0 +1,381 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { BoardCanvas } from "@/components/board/BoardCanvas";
+import { DesktopSidebar } from "@/components/layout/DesktopSidebar";
+import { FilterDrawer } from "@/components/layout/FilterDrawer";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import { MobileHeader } from "@/components/layout/MobileHeader";
+import { TopToolbar } from "@/components/layout/TopToolbar";
+import { ArchiveTrashModal } from "@/components/modals/ArchiveTrashModal";
+import { BoardManagerModal } from "@/components/modals/BoardManagerModal";
+import { CommandPalette } from "@/components/modals/CommandPalette";
+import { ImportExportModal } from "@/components/modals/ImportExportModal";
+import { NoteEditorModal } from "@/components/modals/NoteEditorModal";
+import { ShareSnapshotModal } from "@/components/modals/ShareSnapshotModal";
+import { SkeletonBoard } from "@/components/ui/SkeletonBoard";
+import {
+  QuotaWarningBanner,
+  SharedSnapshotBanner,
+  ToastBanner,
+} from "@/components/ui/ToastBanner";
+import { useDormBoard, type NoteDraftInput } from "@/hooks/useDormBoard";
+import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import type { NoteItem, StickyColor } from "@/types/dormboard";
+
+export function DormBoardApp() {
+  const {
+    state,
+    isHydrated,
+    storageStats,
+    storageError,
+    quotaBannerDismissed,
+    dismissQuotaBanner,
+    undoCount,
+    undo,
+    toast,
+    dismissToast,
+    sharedSnapshot,
+    isReadOnlySnapshot,
+    exitSharedSnapshot,
+    saveSharedSnapshotToLocal,
+    activeBoard,
+    boardNotes,
+    filteredNotes,
+    availableTags,
+    boardCounts,
+    archivedNotes,
+    trashedNotes,
+    filters,
+    setFilters,
+    clearFilters,
+    setActiveBoard,
+    createBoard,
+    updateBoard,
+    deleteBoard,
+    setZoom,
+    createNote,
+    updateNote,
+    toggleChecklistItem,
+    toggleStar,
+    archiveNote,
+    trashNote,
+    restoreNote,
+    permanentlyDeleteNote,
+    emptyTrash,
+    moveNote,
+    importBackup,
+    resetDemoData,
+  } = useDormBoard();
+
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  // Modal state
+  const [noteModalOpen, setNoteModalOpen] = useState(false);
+  const [editingNote, setEditingNote] = useState<NoteItem | null>(null);
+  const [defaultNoteColumnId, setDefaultNoteColumnId] = useState<string | undefined>(
+    undefined
+  );
+
+  const [boardManagerOpen, setBoardManagerOpen] = useState(false);
+  const [importExportOpen, setImportExportOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [archiveTrashOpen, setArchiveTrashOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const openNewNote = (columnId?: string) => {
+    if (isReadOnlySnapshot) return;
+    setEditingNote(null);
+    setDefaultNoteColumnId(columnId);
+    setNoteModalOpen(true);
+  };
+
+  const openEditNote = (note: NoteItem) => {
+    if (isReadOnlySnapshot) return;
+    setEditingNote(note);
+    setDefaultNoteColumnId(note.columnId);
+    setNoteModalOpen(true);
+  };
+
+  const closeAllOverlays = () => {
+    setCommandPaletteOpen(false);
+    setNoteModalOpen(false);
+    setBoardManagerOpen(false);
+    setImportExportOpen(false);
+    setShareOpen(false);
+    setArchiveTrashOpen(false);
+    setFilterDrawerOpen(false);
+  };
+
+  useKeyboardShortcuts({
+    onCommandPalette: () => setCommandPaletteOpen((v) => !v),
+    onNewNote: () => openNewNote(),
+    onFocusSearch: () => {
+      if (window.innerWidth < 640) {
+        setMobileSearchOpen(true);
+      } else {
+        searchInputRef.current?.focus();
+      }
+    },
+    onEscape: closeAllOverlays,
+    onUndo: undo,
+  });
+
+  const handleToggleColorFilter = (color: StickyColor) => {
+    setFilters((prev) => ({
+      ...prev,
+      colors: prev.colors.includes(color)
+        ? prev.colors.filter((c) => c !== color)
+        : [...prev.colors, color],
+    }));
+  };
+
+  const handleToggleTagFilter = (tag: string) => {
+    setFilters((prev) => ({
+      ...prev,
+      tags: prev.tags.includes(tag)
+        ? prev.tags.filter((t) => t !== tag)
+        : [...prev.tags, tag],
+    }));
+  };
+
+  const handleSaveNote = (draft: NoteDraftInput, editingId?: string) => {
+    if (editingId) {
+      updateNote(editingId, draft);
+    } else {
+      createNote(draft);
+    }
+  };
+
+  if (!isHydrated) {
+    return <SkeletonBoard />;
+  }
+
+  return (
+    <div className="flex h-[100dvh] w-full overflow-hidden bg-[#FAF7F2]">
+      {/* Desktop Left Sidebar (>1024px) */}
+      <DesktopSidebar
+        boards={state.boards}
+        activeBoardId={activeBoard.id}
+        boardCounts={boardCounts}
+        availableTags={availableTags}
+        filters={filters}
+        storageStats={storageStats}
+        archivedCount={archivedNotes.length}
+        trashedCount={trashedNotes.length}
+        isReadOnly={isReadOnlySnapshot}
+        onSelectBoard={setActiveBoard}
+        onOpenBoardManager={() => setBoardManagerOpen(true)}
+        onToggleTag={handleToggleTagFilter}
+        onOpenImportExport={() => setImportExportOpen(true)}
+        onOpenShare={() => setShareOpen(true)}
+        onOpenArchiveTrash={() => setArchiveTrashOpen(true)}
+      />
+
+      {/* Main Column */}
+      <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
+        {/* Shared Snapshot Read-Only Banner */}
+        {sharedSnapshot && (
+          <SharedSnapshotBanner
+            boardName={sharedSnapshot.board.name}
+            exportedAt={sharedSnapshot.exportedAt}
+            onSaveCopy={saveSharedSnapshotToLocal}
+            onExit={exitSharedSnapshot}
+          />
+        )}
+
+        {/* Storage Quota Warning / Error Banner */}
+        <QuotaWarningBanner
+          visible={storageStats.nearQuota && !quotaBannerDismissed}
+          percentUsed={storageStats.percentOfQuota}
+          errorMessage={storageError}
+          onExportClick={() => setImportExportOpen(true)}
+          onDismiss={dismissQuotaBanner}
+        />
+
+        {/* Desktop & Tablet Top Toolbar */}
+        <TopToolbar
+          activeBoard={activeBoard}
+          filters={filters}
+          availableTags={availableTags}
+          zoom={state.zoom}
+          undoCount={undoCount}
+          storageStats={storageStats}
+          isFilterDrawerOpen={filterDrawerOpen}
+          isReadOnly={isReadOnlySnapshot}
+          searchInputRef={searchInputRef}
+          onSearchChange={(search) =>
+            setFilters((prev) => ({ ...prev, search }))
+          }
+          onToggleStarred={() =>
+            setFilters((prev) => ({
+              ...prev,
+              starredOnly: !prev.starredOnly,
+            }))
+          }
+          onToggleColor={handleToggleColorFilter}
+          onToggleTag={handleToggleTagFilter}
+          onClearFilters={clearFilters}
+          onNewNote={() => openNewNote()}
+          onOpenImportExport={() => setImportExportOpen(true)}
+          onOpenShare={() => setShareOpen(true)}
+          onUndo={undo}
+          onZoomChange={setZoom}
+          onViewModeChange={(viewMode) =>
+            updateBoard(activeBoard.id, { viewMode })
+          }
+          onToggleFilterDrawer={() => setFilterDrawerOpen((v) => !v)}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        />
+
+        {/* Mobile Header (<640px) */}
+        <MobileHeader
+          boards={state.boards}
+          activeBoard={activeBoard}
+          filters={filters}
+          availableTags={availableTags}
+          searchOpen={mobileSearchOpen}
+          onToggleSearch={() => setMobileSearchOpen((v) => !v)}
+          onSearchChange={(search) =>
+            setFilters((prev) => ({ ...prev, search }))
+          }
+          onSelectBoard={setActiveBoard}
+          onToggleStarred={() =>
+            setFilters((prev) => ({
+              ...prev,
+              starredOnly: !prev.starredOnly,
+            }))
+          }
+          onToggleTag={handleToggleTagFilter}
+          onClearFilters={clearFilters}
+          onOpenFilterDrawer={() => setFilterDrawerOpen(true)}
+        />
+
+        {/* Corkboard / Column Canvas */}
+        <BoardCanvas
+          board={activeBoard}
+          notes={filteredNotes}
+          totalBoardNotesCount={boardNotes.length}
+          filters={filters}
+          zoom={state.zoom}
+          isReadOnly={isReadOnlySnapshot}
+          onZoomChange={setZoom}
+          onQuickAdd={(colId) => openNewNote(colId)}
+          onClearFilters={clearFilters}
+          onToggleChecklist={toggleChecklistItem}
+          onToggleStar={toggleStar}
+          onChangeColor={(noteId, color) => updateNote(noteId, { color })}
+          onEditNote={openEditNote}
+          onMoveNote={moveNote}
+          onArchive={archiveNote}
+          onTrash={trashNote}
+        />
+
+        {/* Mobile Bottom Navigation Bar */}
+        <MobileBottomNav
+          storageStats={storageStats}
+          activeTab={boardManagerOpen ? "lists" : "board"}
+          isReadOnly={isReadOnlySnapshot}
+          onSelectBoardTab={() => setBoardManagerOpen(false)}
+          onOpenListsManager={() => setBoardManagerOpen(true)}
+          onAddNote={() => openNewNote()}
+          onOpenFilter={() => setFilterDrawerOpen(true)}
+          onOpenBackup={() => setImportExportOpen(true)}
+        />
+      </div>
+
+      {/* Tablet / Mobile Filter Drawer */}
+      <FilterDrawer
+        open={filterDrawerOpen}
+        filters={filters}
+        availableTags={availableTags}
+        storageStats={storageStats}
+        onClose={() => setFilterDrawerOpen(false)}
+        onToggleColor={handleToggleColorFilter}
+        onToggleTag={handleToggleTagFilter}
+        onToggleStarred={() =>
+          setFilters((prev) => ({ ...prev, starredOnly: !prev.starredOnly }))
+        }
+        onClearFilters={clearFilters}
+      />
+
+      {/* Modals (keyed to reset form state cleanly when opening/editing) */}
+      {noteModalOpen && (
+        <NoteEditorModal
+          key={editingNote?.id ?? defaultNoteColumnId ?? "new"}
+          open={noteModalOpen}
+          editingNote={editingNote}
+          defaultColumnId={defaultNoteColumnId}
+          columns={activeBoard.columns}
+          onClose={() => setNoteModalOpen(false)}
+          onSave={handleSaveNote}
+          onTrash={trashNote}
+        />
+      )}
+
+      {boardManagerOpen && (
+        <BoardManagerModal
+          key={activeBoard.id}
+          open={boardManagerOpen}
+          boards={state.boards}
+          activeBoard={activeBoard}
+          onClose={() => setBoardManagerOpen(false)}
+          onSelectBoard={setActiveBoard}
+          onCreateBoard={createBoard}
+          onUpdateBoard={updateBoard}
+          onDeleteBoard={deleteBoard}
+        />
+      )}
+
+      <ImportExportModal
+        open={importExportOpen}
+        state={state}
+        storageStats={storageStats}
+        onClose={() => setImportExportOpen(false)}
+        onImport={importBackup}
+        onResetDemo={resetDemoData}
+      />
+
+      <ShareSnapshotModal
+        open={shareOpen}
+        board={activeBoard}
+        notes={boardNotes}
+        onClose={() => setShareOpen(false)}
+      />
+
+      <ArchiveTrashModal
+        open={archiveTrashOpen}
+        archivedNotes={archivedNotes}
+        trashedNotes={trashedNotes}
+        boards={state.boards}
+        onClose={() => setArchiveTrashOpen(false)}
+        onRestore={restoreNote}
+        onPermanentDelete={permanentlyDeleteNote}
+        onEmptyTrash={emptyTrash}
+      />
+
+      {commandPaletteOpen && (
+        <CommandPalette
+          open={commandPaletteOpen}
+          boards={state.boards}
+          notes={state.notes}
+          undoCount={undoCount}
+          isReadOnly={isReadOnlySnapshot}
+          onClose={() => setCommandPaletteOpen(false)}
+          onSelectBoard={setActiveBoard}
+          onEditNote={openEditNote}
+          onNewNote={() => openNewNote()}
+          onUndo={undo}
+          onOpenImportExport={() => setImportExportOpen(true)}
+          onOpenShare={() => setShareOpen(true)}
+          onOpenArchiveTrash={() => setArchiveTrashOpen(true)}
+        />
+      )}
+
+      <ToastBanner toast={toast} onDismiss={dismissToast} onUndo={undo} />
+    </div>
+  );
+}

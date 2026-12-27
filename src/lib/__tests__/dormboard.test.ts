@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mergeImportedState, migrateToLatestState } from "../migrations";
+import { createSeedState } from "../seed";
+import { decodeBoardSnapshot, encodeBoardSnapshot } from "../share";
+import { calculateStorageStats } from "../storage";
+import { parseTagsInput } from "../utils";
+
+test("migrateToLatestState migrates unversioned v0 payload and sanitizes tags/colors", () => {
+  const migrated = migrateToLatestState({
+    boards: [
+      {
+        id: "b1",
+        name: "My Dorm",
+        columns: [{ id: "c1", title: "Queue", order: 0 }],
+      },
+    ],
+    notes: [
+      {
+        id: "n1",
+        boardId: "b1",
+        columnId: "missing-col",
+        title: "Buy soap",
+        color: "neon-pink",
+        tags: ["Room304", "#Errands", "room304"],
+        checklist: [
+          { text: "Dish soap", done: true },
+          { text: "   ", done: false },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(migrated.version, 1);
+  assert.equal(migrated.activeBoardId, "b1");
+  assert.equal(migrated.notes[0].columnId, "c1");
+  assert.equal(migrated.notes[0].color, "yellow");
+  assert.deepEqual(migrated.notes[0].tags, ["#room304", "#errands"]);
+  assert.equal(migrated.notes[0].checklist.length, 1);
+});
+
+test("migrateToLatestState rejects future versions and non-object inputs", () => {
+  assert.throws(() => migrateToLatestState(null), /Invalid backup format/);
+  assert.throws(
+    () => migrateToLatestState({ version: 99, boards: [], notes: [] }),
+    /Unsupported backup version/
+  );
+});
+
+test("mergeImportedState merges new boards and prefers newer note updates", () => {
+  const base = createSeedState();
+  const incoming = createSeedState();
+  incoming.boards = [
+    {
+      ...incoming.boards[0],
+      id: "board_extra",
+      name: "Extra Board",
+    },
+  ];
+  incoming.notes = [
+    {
+      ...base.notes[0],
+      title: "Updated Lab Assignment",
+      updatedAt: "2027-01-01T00:00:00.000Z",
+    },
+  ];
+
+  const merged = mergeImportedState(base, incoming);
+  assert.equal(merged.boards.length, base.boards.length + 1);
+  const updatedNote = merged.notes.find((n) => n.id === base.notes[0].id);
+  assert.equal(updatedNote?.title, "Updated Lab Assignment");
+});
+
+test("encodeBoardSnapshot and decodeBoardSnapshot round-trip active board notes", () => {
+  const seed = createSeedState();
+  const board = seed.boards[0];
+  const { hash, compressedLength } = encodeBoardSnapshot(board, seed.notes);
+
+  assert.ok(hash.startsWith("#board="));
+  assert.ok(compressedLength > 20);
+
+  const decoded = decodeBoardSnapshot(hash);
+  assert.ok(decoded !== null);
+  assert.equal(decoded?.board.name, board.name);
+  const expectedCount = seed.notes.filter(
+    (n) => n.boardId === board.id && n.status === "active"
+  ).length;
+  assert.equal(decoded?.notes.length, expectedCount);
+});
+
+test("decodeBoardSnapshot returns null on malformed hashes", () => {
+  assert.equal(decodeBoardSnapshot(""), null);
+  assert.equal(decodeBoardSnapshot("#other=123"), null);
+  assert.equal(decodeBoardSnapshot("#board=%%%invalid%%%"), null);
+});
+
+test("parseTagsInput normalizes hashtags and removes duplicates", () => {
+  assert.deepEqual(parseTagsInput("room304, #Academics  ROOM304, #"), [
+    "#room304",
+    "#academics",
+  ]);
+});
+
+test("calculateStorageStats flags near-quota payloads", () => {
+  const small = calculateStorageStats("hello");
+  assert.equal(small.nearQuota, false);
+  const exceeded = calculateStorageStats("hello", true);
+  assert.equal(exceeded.nearQuota, true);
+  assert.equal(exceeded.quotaExceeded, true);
+});

@@ -1,0 +1,757 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { mergeImportedState, migrateToLatestState } from "@/lib/migrations";
+import { createSeedState } from "@/lib/seed";
+import { decodeBoardSnapshot, SHARE_HASH_PREFIX } from "@/lib/share";
+import {
+  calculateStorageStats,
+  loadDormBoardState,
+  saveDormBoardState,
+  STORAGE_KEY,
+} from "@/lib/storage";
+import { createId } from "@/lib/utils";
+import type {
+  BoardItem,
+  BoardViewMode,
+  DormBoardStateV1,
+  FilterState,
+  NoteItem,
+  PinStyle,
+  SharedSnapshotPayload,
+  StickyColor,
+  StorageStats,
+} from "@/types/dormboard";
+
+export interface ToastMessage {
+  id: string;
+  message: string;
+  type: "info" | "success" | "warning" | "error";
+  canUndo?: boolean;
+}
+
+export interface NoteDraftInput {
+  boardId?: string;
+  columnId?: string;
+  title: string;
+  emoji?: string;
+  body?: string;
+  color: StickyColor;
+  pinStyle: PinStyle;
+  checklist: { id: string; text: string; done: boolean }[];
+  tags: string[];
+  dueLabel?: string;
+  dueDateISO?: string;
+  assignee?: string;
+  starred?: boolean;
+}
+
+const MAX_UNDO_STACK = 25;
+
+export function useDormBoard() {
+  const [state, setState] = useState<DormBoardStateV1>(() => createSeedState());
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [storageStats, setStorageStats] = useState<StorageStats>(() =>
+    calculateStorageStats(JSON.stringify(createSeedState()))
+  );
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [undoStack, setUndoStack] = useState<DormBoardStateV1[]>([]);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [sharedSnapshot, setSharedSnapshot] =
+    useState<SharedSnapshotPayload | null>(null);
+  const [quotaBannerDismissed, setQuotaBannerDismissed] = useState(false);
+
+  const [filters, setFilters] = useState<FilterState>({
+    search: "",
+    starredOnly: false,
+    colors: [],
+    tags: [],
+  });
+
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      type: ToastMessage["type"] = "info",
+      canUndo = false
+    ) => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      setToast({ id: createId("toast"), message, type, canUndo });
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+      }, 5000);
+    },
+    []
+  );
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast(null);
+  }, []);
+
+  // Hydration-safe initial read + URL hash snapshot detection
+  useEffect(() => {
+    const loaded = loadDormBoardState();
+    setState(loaded.state);
+    setStorageStats(loaded.stats);
+    if (loaded.recoveredFromError) {
+      setStorageError(loaded.recoveredFromError);
+    }
+
+    const inspectHash = () => {
+      const hash = window.location.hash;
+      if (hash.startsWith(SHARE_HASH_PREFIX)) {
+        const decoded = decodeBoardSnapshot(hash);
+        if (decoded) {
+          setSharedSnapshot(decoded);
+        } else {
+          showToast(
+            "Shared board link is invalid or truncated.",
+            "error"
+          );
+        }
+      } else {
+        setSharedSnapshot(null);
+      }
+    };
+
+    inspectHash();
+    setIsHydrated(true);
+
+    const onHashChange = () => inspectHash();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY || !event.newValue) return;
+      try {
+        const parsed = migrateToLatestState(JSON.parse(event.newValue));
+        setState(parsed);
+        setStorageStats(calculateStorageStats(event.newValue));
+      } catch {
+        // Ignore invalid cross-tab writes
+      }
+    };
+
+    window.addEventListener("hashchange", onHashChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [showToast]);
+
+  // Debounced persistence after hydration
+  useEffect(() => {
+    if (!isHydrated) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      const res = saveDormBoardState(state);
+      setStorageStats(res.stats);
+      setStorageError(res.ok ? null : res.error ?? null);
+    }, 220);
+
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [state, isHydrated]);
+
+  // Flush pending debounced save on page hide/unload
+  useEffect(() => {
+    if (!isHydrated) return;
+    const flush = () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        saveDormBoardState(latestStateRef.current);
+      }
+    };
+    window.addEventListener("beforeunload", flush);
+    return () => window.removeEventListener("beforeunload", flush);
+  }, [isHydrated]);
+
+  const commitState = useCallback(
+    (
+      updater: (prev: DormBoardStateV1) => DormBoardStateV1,
+      recordUndo = true
+    ) => {
+      setState((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        if (recordUndo) {
+          setUndoStack((stack) => [...stack.slice(-(MAX_UNDO_STACK - 1)), prev]);
+        }
+        return {
+          ...next,
+          lastModified: new Date().toISOString(),
+        };
+      });
+    },
+    []
+  );
+
+  const undo = useCallback(() => {
+    setUndoStack((stack) => {
+      if (stack.length === 0) return stack;
+      const previous = stack[stack.length - 1];
+      setState({
+        ...previous,
+        lastModified: new Date().toISOString(),
+      });
+      showToast("Action undone.", "info");
+      return stack.slice(0, -1);
+    });
+  }, [showToast]);
+
+  // Active board (switches cleanly to shared read-only snapshot if viewing #board=...)
+  const isReadOnlySnapshot = sharedSnapshot !== null;
+
+  const activeBoard: BoardItem = useMemo(() => {
+    if (sharedSnapshot) return sharedSnapshot.board;
+    return (
+      state.boards.find((b) => b.id === state.activeBoardId) ?? state.boards[0]
+    );
+  }, [sharedSnapshot, state.boards, state.activeBoardId]);
+
+  const boardNotes: NoteItem[] = useMemo(() => {
+    if (sharedSnapshot) return sharedSnapshot.notes;
+    return state.notes.filter(
+      (n) => n.boardId === activeBoard.id && n.status === "active"
+    );
+  }, [sharedSnapshot, state.notes, activeBoard.id]);
+
+  // All tags across active board
+  const availableTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const note of boardNotes) {
+      for (const tag of note.tags) {
+        counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }, [boardNotes]);
+
+  const filteredNotes = useMemo(() => {
+    const q = filters.search.trim().toLowerCase();
+    return boardNotes
+      .filter((note) => {
+        if (filters.starredOnly && !note.starred) return false;
+        if (
+          filters.colors.length > 0 &&
+          !filters.colors.includes(note.color)
+        ) {
+          return false;
+        }
+        if (
+          filters.tags.length > 0 &&
+          !filters.tags.some((t) => note.tags.includes(t))
+        ) {
+          return false;
+        }
+        if (q) {
+          const haystack = [
+            note.title,
+            note.body ?? "",
+            note.assignee ?? "",
+            note.dueLabel ?? "",
+            ...note.tags,
+            ...note.checklist.map((c) => c.text),
+          ]
+            .join(" ")
+            .toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.starred !== b.starred) return a.starred ? -1 : 1;
+        return a.order - b.order;
+      });
+  }, [boardNotes, filters]);
+
+  const boardCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const n of state.notes) {
+      if (n.status === "active") {
+        map.set(n.boardId, (map.get(n.boardId) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [state.notes]);
+
+  const archivedNotes = useMemo(
+    () => state.notes.filter((n) => n.status === "archived"),
+    [state.notes]
+  );
+
+  const trashedNotes = useMemo(
+    () => state.notes.filter((n) => n.status === "trashed"),
+    [state.notes]
+  );
+
+  // Board actions
+  const setActiveBoard = useCallback(
+    (boardId: string) => {
+      if (sharedSnapshot) {
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search
+        );
+        setSharedSnapshot(null);
+      }
+      commitState((prev) => ({ ...prev, activeBoardId: boardId }), false);
+      setFilters({ search: "", starredOnly: false, colors: [], tags: [] });
+    },
+    [commitState, sharedSnapshot]
+  );
+
+  const createBoard = useCallback(
+    (input: {
+      name: string;
+      icon: string;
+      subtitle?: string;
+      viewMode?: BoardViewMode;
+      columnTitles?: string[];
+    }) => {
+      const now = new Date().toISOString();
+      const cols = (input.columnTitles?.length
+        ? input.columnTitles
+        : ["To Do", "In Progress", "Review"]
+      ).map((title, idx) => ({
+        id: createId("col"),
+        title: title.trim() || `Column ${idx + 1}`,
+        order: idx,
+      }));
+      const newBoard: BoardItem = {
+        id: createId("board"),
+        name: input.name.trim() || "New Board",
+        icon: input.icon || "📌",
+        subtitle: input.subtitle?.trim() || "Local Board",
+        viewMode: input.viewMode ?? "columns",
+        columns: cols,
+        createdAt: now,
+        updatedAt: now,
+      };
+      commitState((prev) => ({
+        ...prev,
+        activeBoardId: newBoard.id,
+        boards: [...prev.boards, newBoard],
+      }));
+      showToast(`Created board "${newBoard.name}"`, "success");
+      return newBoard;
+    },
+    [commitState, showToast]
+  );
+
+  const updateBoard = useCallback(
+    (
+      boardId: string,
+      patch: Partial<Pick<BoardItem, "name" | "icon" | "subtitle" | "viewMode" | "columns">>
+    ) => {
+      const now = new Date().toISOString();
+      commitState((prev) => {
+        const nextBoards = prev.boards.map((b) =>
+          b.id === boardId ? { ...b, ...patch, updatedAt: now } : b
+        );
+        // Ensure notes referencing deleted columns safely fall back to first column
+        const target = nextBoards.find((b) => b.id === boardId);
+        const fallbackColId = target?.columns[0]?.id;
+        const validColIds = new Set(target?.columns.map((c) => c.id) ?? []);
+        const nextNotes = fallbackColId
+          ? prev.notes.map((n) =>
+              n.boardId === boardId && !validColIds.has(n.columnId)
+                ? { ...n, columnId: fallbackColId, updatedAt: now }
+                : n
+            )
+          : prev.notes;
+        return { ...prev, boards: nextBoards, notes: nextNotes };
+      });
+    },
+    [commitState]
+  );
+
+  const deleteBoard = useCallback(
+    (boardId: string) => {
+      if (state.boards.length <= 1) {
+        showToast("You must keep at least one board.", "warning");
+        return;
+      }
+      const target = state.boards.find((b) => b.id === boardId);
+      commitState((prev) => {
+        const remaining = prev.boards.filter((b) => b.id !== boardId);
+        return {
+          ...prev,
+          boards: remaining,
+          activeBoardId:
+            prev.activeBoardId === boardId
+              ? remaining[0].id
+              : prev.activeBoardId,
+          notes: prev.notes.filter((n) => n.boardId !== boardId),
+        };
+      });
+      showToast(
+        `Deleted board "${target?.name ?? "Board"}"`,
+        "info",
+        true
+      );
+    },
+    [commitState, showToast, state.boards]
+  );
+
+  const setZoom = useCallback(
+    (zoom: number) => {
+      const clamped = Math.min(1.25, Math.max(0.75, Number(zoom.toFixed(2))));
+      commitState((prev) => ({ ...prev, zoom: clamped }), false);
+    },
+    [commitState]
+  );
+
+  // Note CRUD
+  const createNote = useCallback(
+    (draft: NoteDraftInput) => {
+      if (isReadOnlySnapshot) return null;
+      const now = new Date().toISOString();
+      const targetBoardId = draft.boardId ?? activeBoard.id;
+      const targetBoard =
+        state.boards.find((b) => b.id === targetBoardId) ?? activeBoard;
+      const targetColId =
+        draft.columnId &&
+        targetBoard.columns.some((c) => c.id === draft.columnId)
+          ? draft.columnId
+          : targetBoard.columns[0].id;
+
+      const existingInCol = state.notes.filter(
+        (n) =>
+          n.boardId === targetBoard.id &&
+          n.columnId === targetColId &&
+          n.status === "active"
+      );
+
+      const newNote: NoteItem = {
+        id: createId("note"),
+        boardId: targetBoard.id,
+        columnId: targetColId,
+        title: draft.title.trim() || "Untitled Note",
+        emoji: draft.emoji?.trim() || undefined,
+        body: draft.body?.trim() || undefined,
+        color: draft.color,
+        pinStyle: draft.pinStyle,
+        checklist: draft.checklist,
+        tags: draft.tags,
+        dueLabel: draft.dueLabel?.trim() || undefined,
+        dueDateISO: draft.dueDateISO?.trim() || undefined,
+        assignee: draft.assignee?.trim() || undefined,
+        starred: Boolean(draft.starred),
+        order: existingInCol.length,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      commitState((prev) => ({
+        ...prev,
+        notes: [...prev.notes, newNote],
+      }));
+      showToast("Sticky note pinned to board.", "success");
+      return newNote;
+    },
+    [activeBoard, commitState, isReadOnlySnapshot, showToast, state.boards, state.notes]
+  );
+
+  const updateNote = useCallback(
+    (
+      noteId: string,
+      patch: Partial<Omit<NoteItem, "id" | "createdAt">>
+    ) => {
+      if (isReadOnlySnapshot) return;
+      const now = new Date().toISOString();
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === noteId ? { ...n, ...patch, updatedAt: now } : n
+        ),
+      }));
+    },
+    [commitState, isReadOnlySnapshot]
+  );
+
+  const toggleChecklistItem = useCallback(
+    (noteId: string, itemId: string) => {
+      if (isReadOnlySnapshot) return;
+      const now = new Date().toISOString();
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                updatedAt: now,
+                checklist: n.checklist.map((c) =>
+                  c.id === itemId ? { ...c, done: !c.done } : c
+                ),
+              }
+            : n
+        ),
+      }));
+    },
+    [commitState, isReadOnlySnapshot]
+  );
+
+  const toggleStar = useCallback(
+    (noteId: string) => {
+      if (isReadOnlySnapshot) return;
+      const now = new Date().toISOString();
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === noteId ? { ...n, starred: !n.starred, updatedAt: now } : n
+        ),
+      }));
+    },
+    [commitState, isReadOnlySnapshot]
+  );
+
+  const archiveNote = useCallback(
+    (noteId: string) => {
+      if (isReadOnlySnapshot) return;
+      const now = new Date().toISOString();
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === noteId ? { ...n, status: "archived", updatedAt: now } : n
+        ),
+      }));
+      showToast("Note archived.", "info", true);
+    },
+    [commitState, isReadOnlySnapshot, showToast]
+  );
+
+  const trashNote = useCallback(
+    (noteId: string) => {
+      if (isReadOnlySnapshot) return;
+      const now = new Date().toISOString();
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === noteId
+            ? { ...n, status: "trashed", deletedAt: now, updatedAt: now }
+            : n
+        ),
+      }));
+      showToast("Note moved to Trash.", "info", true);
+    },
+    [commitState, isReadOnlySnapshot, showToast]
+  );
+
+  const restoreNote = useCallback(
+    (noteId: string) => {
+      const now = new Date().toISOString();
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === noteId
+            ? { ...n, status: "active", deletedAt: undefined, updatedAt: now }
+            : n
+        ),
+      }));
+      showToast("Note restored to board.", "success");
+    },
+    [commitState, showToast]
+  );
+
+  const permanentlyDeleteNote = useCallback(
+    (noteId: string) => {
+      commitState((prev) => ({
+        ...prev,
+        notes: prev.notes.filter((n) => n.id !== noteId),
+      }));
+    },
+    [commitState]
+  );
+
+  const emptyTrash = useCallback(() => {
+    commitState((prev) => ({
+      ...prev,
+      notes: prev.notes.filter((n) => n.status !== "trashed"),
+    }));
+    showToast("Trash emptied.", "info");
+  }, [commitState, showToast]);
+
+  const moveNote = useCallback(
+    (noteId: string, targetColumnId: string, overNoteId?: string) => {
+      if (isReadOnlySnapshot) return;
+      const now = new Date().toISOString();
+      commitState((prev) => {
+        const moving = prev.notes.find((n) => n.id === noteId);
+        if (!moving) return prev;
+
+        const siblings = prev.notes
+          .filter(
+            (n) =>
+              n.boardId === moving.boardId &&
+              n.columnId === targetColumnId &&
+              n.status === "active" &&
+              n.id !== noteId
+          )
+          .sort((a, b) => a.order - b.order);
+
+        let insertIdx = siblings.length;
+        if (overNoteId) {
+          const foundIdx = siblings.findIndex((n) => n.id === overNoteId);
+          if (foundIdx !== -1) insertIdx = foundIdx;
+        }
+
+        const updatedMoving: NoteItem = {
+          ...moving,
+          columnId: targetColumnId,
+          updatedAt: now,
+        };
+        siblings.splice(insertIdx, 0, updatedMoving);
+
+        const orderById = new Map<string, number>();
+        siblings.forEach((n, idx) => orderById.set(n.id, idx));
+
+        return {
+          ...prev,
+          notes: prev.notes.map((n) => {
+            if (n.id === noteId) {
+              return {
+                ...updatedMoving,
+                order: orderById.get(noteId) ?? insertIdx,
+              };
+            }
+            if (orderById.has(n.id)) {
+              return { ...n, order: orderById.get(n.id)! };
+            }
+            return n;
+          }),
+        };
+      });
+    },
+    [commitState, isReadOnlySnapshot]
+  );
+
+  // Import / Export / Reset / Shared Snapshot
+  const importBackup = useCallback(
+    (rawText: string, mode: "merge" | "replace") => {
+      const parsed = JSON.parse(rawText) as unknown;
+      const validated = migrateToLatestState(parsed);
+      commitState((prev) =>
+        mode === "replace" ? validated : mergeImportedState(prev, validated)
+      );
+      showToast(
+        mode === "replace"
+          ? "Backup restored (replaced current boards)."
+          : "Backup merged into your boards.",
+        "success"
+      );
+    },
+    [commitState, showToast]
+  );
+
+  const resetDemoData = useCallback(() => {
+    const seed = createSeedState();
+    commitState(() => seed);
+    setFilters({ search: "", starredOnly: false, colors: [], tags: [] });
+    showToast("Demo boards restored.", "info", true);
+  }, [commitState, showToast]);
+
+  const exitSharedSnapshot = useCallback(() => {
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + window.location.search
+    );
+    setSharedSnapshot(null);
+  }, []);
+
+  const saveSharedSnapshotToLocal = useCallback(() => {
+    if (!sharedSnapshot) return;
+    const now = new Date().toISOString();
+    const newBoardId = createId("board");
+    const colIdMap = new Map<string, string>();
+    const newColumns = sharedSnapshot.board.columns.map((c, idx) => {
+      const newId = createId("col");
+      colIdMap.set(c.id, newId);
+      return { ...c, id: newId, order: idx };
+    });
+
+    const copiedBoard: BoardItem = {
+      ...sharedSnapshot.board,
+      id: newBoardId,
+      name: `${sharedSnapshot.board.name} (Shared Copy)`,
+      columns: newColumns,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const copiedNotes: NoteItem[] = sharedSnapshot.notes.map((n, idx) => ({
+      ...n,
+      id: createId("note"),
+      boardId: newBoardId,
+      columnId: colIdMap.get(n.columnId) ?? newColumns[0].id,
+      order: idx,
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    commitState((prev) => ({
+      ...prev,
+      activeBoardId: newBoardId,
+      boards: [...prev.boards, copiedBoard],
+      notes: [...prev.notes, ...copiedNotes],
+    }));
+
+    exitSharedSnapshot();
+    showToast(`Saved "${copiedBoard.name}" locally.`, "success");
+  }, [commitState, exitSharedSnapshot, sharedSnapshot, showToast]);
+
+  return {
+    state,
+    isHydrated,
+    storageStats,
+    storageError,
+    quotaBannerDismissed,
+    dismissQuotaBanner: () => setQuotaBannerDismissed(true),
+    undoCount: undoStack.length,
+    undo,
+    toast,
+    dismissToast,
+    sharedSnapshot,
+    isReadOnlySnapshot,
+    exitSharedSnapshot,
+    saveSharedSnapshotToLocal,
+    activeBoard,
+    boardNotes,
+    filteredNotes,
+    availableTags,
+    boardCounts,
+    archivedNotes,
+    trashedNotes,
+    filters,
+    setFilters,
+    clearFilters: () =>
+      setFilters({ search: "", starredOnly: false, colors: [], tags: [] }),
+    setActiveBoard,
+    createBoard,
+    updateBoard,
+    deleteBoard,
+    setZoom,
+    createNote,
+    updateNote,
+    toggleChecklistItem,
+    toggleStar,
+    archiveNote,
+    trashNote,
+    restoreNote,
+    permanentlyDeleteNote,
+    emptyTrash,
+    moveNote,
+    importBackup,
+    resetDemoData,
+  };
+}

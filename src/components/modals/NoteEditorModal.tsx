@@ -1,0 +1,435 @@
+"use client";
+
+import { useState } from "react";
+import { Plus, Star, Trash2, X } from "lucide-react";
+import { STICKY_COLORS, createId, parseTagsInput } from "@/lib/utils";
+import type { NoteDraftInput } from "@/hooks/useDormBoard";
+import type {
+  ChecklistItem,
+  ColumnItem,
+  NoteItem,
+  PinStyle,
+  StickyColor,
+} from "@/types/dormboard";
+
+interface NoteEditorModalProps {
+  open: boolean;
+  editingNote: NoteItem | null;
+  defaultColumnId?: string;
+  columns: ColumnItem[];
+  onClose: () => void;
+  onSave: (draft: NoteDraftInput, editingId?: string) => void;
+  onTrash?: (noteId: string) => void;
+}
+
+const EMOJI_PRESETS = ["📌", "📚", "🧹", "🍕", "🎒", "🛒", "💻", "📦", "⚡", "📝"];
+
+export function NoteEditorModal({
+  open,
+  editingNote,
+  defaultColumnId,
+  columns,
+  onClose,
+  onSave,
+  onTrash,
+}: NoteEditorModalProps) {
+  const [title, setTitle] = useState(editingNote?.title ?? "");
+  const [emoji, setEmoji] = useState(editingNote?.emoji ?? "📌");
+  const [body, setBody] = useState(editingNote?.body ?? "");
+  const [color, setColor] = useState<StickyColor>(editingNote?.color ?? "yellow");
+  const [pinStyle, setPinStyle] = useState<PinStyle>(editingNote?.pinStyle ?? "pin");
+  const [columnId, setColumnId] = useState(
+    editingNote?.columnId ?? defaultColumnId ?? columns[0]?.id ?? ""
+  );
+  const [tagsRaw, setTagsRaw] = useState(editingNote?.tags.join(" ") ?? "");
+  const [dueLabel, setDueLabel] = useState(editingNote?.dueLabel ?? "");
+  const [dueDateISO, setDueDateISO] = useState(editingNote?.dueDateISO ?? "");
+  const [assignee, setAssignee] = useState(editingNote?.assignee ?? "");
+  const [starred, setStarred] = useState(editingNote?.starred ?? false);
+  const [checklist, setChecklist] = useState<ChecklistItem[]>(
+    editingNote?.checklist ?? []
+  );
+  const [newCheckItem, setNewCheckItem] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  if (!open) return null;
+
+  const handleAddChecklistItem = () => {
+    const trimmed = newCheckItem.trim();
+    if (!trimmed) return;
+    setChecklist((prev) => [
+      ...prev,
+      { id: createId("chk"), text: trimmed, done: false },
+    ]);
+    setNewCheckItem("");
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      setError("Please give your sticky note a title.");
+      return;
+    }
+
+    const pendingChecklist = newCheckItem.trim()
+      ? [
+          ...checklist,
+          { id: createId("chk"), text: newCheckItem.trim(), done: false },
+        ]
+      : checklist;
+
+    onSave(
+      {
+        columnId,
+        title: title.trim(),
+        emoji: emoji.trim() || undefined,
+        body: body.trim() || undefined,
+        color,
+        pinStyle,
+        checklist: pendingChecklist,
+        tags: parseTagsInput(tagsRaw),
+        dueLabel: dueLabel.trim() || undefined,
+        dueDateISO: dueDateISO.trim() || undefined,
+        assignee: assignee.trim() || undefined,
+        starred,
+      },
+      editingNote?.id
+    );
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 p-0 sm:p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={editingNote ? "Edit Sticky Note" : "New Sticky Note"}
+    >
+      <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-slate-200 bg-[#FAF7F2] shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 px-5 py-3.5 backdrop-blur-sm">
+          <h2 className="text-base font-bold text-slate-900">
+            {editingNote ? "Edit Sticky Note" : "Pin a New Note"}
+          </h2>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setStarred((s) => !s)}
+              aria-label="Toggle star"
+              className={`rounded-xl p-2 transition ${
+                starred
+                  ? "bg-amber-100 text-amber-600"
+                  : "text-slate-400 hover:bg-slate-100"
+              }`}
+            >
+              <Star className={`h-4 w-4 ${starred ? "fill-amber-500" : ""}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {error && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+              {error}
+            </div>
+          )}
+
+          {/* Emoji + Title */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Title &amp; Emoji
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={emoji}
+                onChange={(e) => setEmoji(e.target.value)}
+                aria-label="Note emoji"
+                maxLength={4}
+                className="w-12 text-center rounded-xl border border-slate-200 bg-white py-2 text-base focus:border-teal-600 focus:outline-none"
+              />
+              <input
+                type="text"
+                autoFocus
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setError(null);
+                }}
+                placeholder="e.g., CS 301 Lab Assignment"
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"
+              />
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {EMOJI_PRESETS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => setEmoji(em)}
+                  className={`rounded-lg px-2 py-0.5 text-sm transition ${
+                    emoji === em
+                      ? "bg-amber-200/80 ring-1 ring-amber-500"
+                      : "hover:bg-slate-200/60"
+                  }`}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Paper Color & Pin Accent */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Sticky Color
+              </label>
+              <div className="flex items-center gap-2">
+                {STICKY_COLORS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setColor(c.id)}
+                    title={c.label}
+                    aria-label={c.label}
+                    className={`h-7 w-7 rounded-full border transition ${
+                      color === c.id
+                        ? "border-slate-900 ring-2 ring-teal-700 ring-offset-2 scale-105"
+                        : "border-slate-400/50 hover:scale-105"
+                    }`}
+                    style={{ backgroundColor: c.swatch }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Pin / Tape Accent
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-white p-1">
+                {(["pin", "tape", "clip"] as PinStyle[]).map((styleOption) => (
+                  <button
+                    key={styleOption}
+                    type="button"
+                    onClick={() => setPinStyle(styleOption)}
+                    className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
+                      pinStyle === styleOption
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    {styleOption}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Column & Assignee */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Column / Status
+              </label>
+              <select
+                value={columnId}
+                onChange={(e) => setColumnId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              >
+                {columns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Roommate / Label (optional)
+              </label>
+              <input
+                type="text"
+                value={assignee}
+                onChange={(e) => setAssignee(e.target.value)}
+                placeholder="e.g., Alex"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Body Note */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Quick Note (optional)
+            </label>
+            <textarea
+              rows={2}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder="Collecting $8 each from everyone..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+
+          {/* Checklist Builder */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Checklist Items
+            </label>
+            <div className="space-y-1.5">
+              {checklist.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5"
+                >
+                  <input
+                    type="checkbox"
+                    checked={item.done}
+                    onChange={() =>
+                      setChecklist((prev) =>
+                        prev.map((c) =>
+                          c.id === item.id ? { ...c, done: !c.done } : c
+                        )
+                      )
+                    }
+                    className="h-4 w-4 accent-teal-700"
+                  />
+                  <input
+                    type="text"
+                    value={item.text}
+                    onChange={(e) =>
+                      setChecklist((prev) =>
+                        prev.map((c) =>
+                          c.id === item.id ? { ...c, text: e.target.value } : c
+                        )
+                      )
+                    }
+                    className="flex-1 bg-transparent text-xs text-slate-900 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setChecklist((prev) =>
+                        prev.filter((c) => c.id !== item.id)
+                      )
+                    }
+                    aria-label="Remove item"
+                    className="rounded p-1 text-slate-400 hover:text-rose-600"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newCheckItem}
+                  onChange={(e) => setNewCheckItem(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddChecklistItem();
+                    }
+                  }}
+                  placeholder="Add checklist task..."
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddChecklistItem}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Due Date + Tags */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Due Badge Text
+              </label>
+              <input
+                type="text"
+                value={dueLabel}
+                onChange={(e) => setDueLabel(e.target.value)}
+                placeholder="e.g., Due: Friday, 6 PM"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Due Calendar Date (optional)
+              </label>
+              <input
+                type="date"
+                value={dueDateISO}
+                onChange={(e) => setDueDateISO(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              #Tags (comma or space separated)
+            </label>
+            <input
+              type="text"
+              value={tagsRaw}
+              onChange={(e) => setTagsRaw(e.target.value)}
+              placeholder="#room304 #academics #errands"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+
+          {/* Footer Actions */}
+          <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+            {editingNote && onTrash ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onTrash(editingNote.id);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            ) : (
+              <span />
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:scale-[0.99] transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-800 active:scale-[0.99] transition"
+              >
+                {editingNote ? "Save Changes" : "Pin Note"}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
