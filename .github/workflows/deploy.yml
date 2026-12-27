@@ -36,11 +36,8 @@ jobs:
           npm run typecheck
           npm run lint
 
-      - name: Configure GitHub Pages basePath
-        id: pages-config
+      - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-        with:
-          static_site_generator: next
 
       - name: Determine base path for project vs user site
         id: base-path
