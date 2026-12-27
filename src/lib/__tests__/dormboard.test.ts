@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { shouldApplyPulledState } from "../cloudSync";
 import { mergeImportedState, migrateToLatestState } from "../migrations";
 import { createInitialEmptyState, createSeedState } from "../seed";
 import { decodeBoardSnapshot, encodeBoardSnapshot } from "../share";
@@ -153,4 +154,29 @@ test("calculateStorageStats flags near-quota payloads", () => {
   const exceeded = calculateStorageStats("hello", true);
   assert.equal(exceeded.nearQuota, true);
   assert.equal(exceeded.quotaExceeded, true);
+});
+
+test("shouldApplyPulledState applies newer remote notes or replaces untouched empty workspace", () => {
+  const emptyLocal = createInitialEmptyState();
+  const olderRemote = createSeedState();
+  olderRemote.lastModified = "2020-01-01T00:00:00.000Z";
+  assert.equal(shouldApplyPulledState(emptyLocal, olderRemote), true);
+
+  const populatedLocal = createSeedState();
+  populatedLocal.lastModified = "2026-12-27T12:00:00.000Z";
+
+  // Same boards & notes -> no update
+  assert.equal(shouldApplyPulledState(populatedLocal, { ...populatedLocal }), false);
+
+  // Older remote -> do not overwrite newer local edits
+  const staleRemote = createSeedState();
+  staleRemote.lastModified = "2026-12-27T11:00:00.000Z";
+  staleRemote.notes[0] = { ...staleRemote.notes[0], title: "Stale" };
+  assert.equal(shouldApplyPulledState(populatedLocal, staleRemote), false);
+
+  // Newer remote -> apply update
+  const newerRemote = createSeedState();
+  newerRemote.lastModified = "2026-12-27T13:00:00.000Z";
+  newerRemote.notes[0] = { ...newerRemote.notes[0], title: "Updated from Phone" };
+  assert.equal(shouldApplyPulledState(populatedLocal, newerRemote), true);
 });

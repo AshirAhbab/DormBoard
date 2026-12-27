@@ -193,7 +193,7 @@ export function migrateToLatestState(raw: unknown): DormBoardStateV1 {
   };
 }
 
-function isUntouchedEmptyWorkspace(state: DormBoardStateV1): boolean {
+export function isUntouchedEmptyWorkspace(state: DormBoardStateV1): boolean {
   if (state.notes.length > 0 || state.boards.length !== 1) return false;
   const only = state.boards[0];
   return only.id === "board_main" && only.name === "Main Board";

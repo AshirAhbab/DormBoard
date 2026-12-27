@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   clearCloudSyncConfig,
+  getContentSyncSignature,
   loadCloudSyncConfig,
   pullStateFromCloud,
   pushStateToCloud,
   saveCloudSyncConfig,
+  shouldApplyPulledState,
   testCloudConnection,
   type CloudConnectionStatus,
   type CloudSyncConfig,
@@ -58,10 +60,7 @@ export interface NoteDraftInput {
 }
 
 const MAX_UNDO_STACK = 25;
-
-function getContentSyncSignature(state: DormBoardStateV1): string {
-  return JSON.stringify({ boards: state.boards, notes: state.notes });
-}
+const AUTO_PULL_THROTTLE_MS = 15_000;
 
 export function useDormBoard() {
   const [state, setState] = useState<DormBoardStateV1>(() =>
@@ -84,6 +83,7 @@ export function useDormBoard() {
   cloudConfigRef.current = cloudConfig;
   const lastSyncedSignatureRef = useRef<string | null>(null);
   const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAutoPullAtRef = useRef<number>(0);
 
   const [filters, setFilters] = useState<FilterState>({
     search: "",
@@ -145,8 +145,54 @@ export function useDormBoard() {
 
     inspectHash();
     lastSyncedSignatureRef.current = getContentSyncSignature(loaded.state);
-    setCloudConfig(loadCloudSyncConfig());
+    const initialCloudConfig = loadCloudSyncConfig();
+    setCloudConfig(initialCloudConfig);
     setIsHydrated(true);
+
+    const runSilentAutoPull = async (cfg: CloudSyncConfig) => {
+      if (
+        cfg.autoPullOnOpen === false ||
+        window.location.hash.startsWith(SHARE_HASH_PREFIX) ||
+        autoSyncTimerRef.current !== null
+      ) {
+        return;
+      }
+      lastAutoPullAtRef.current = Date.now();
+      try {
+        const remote = await pullStateFromCloud(cfg);
+        const currentLocal = latestStateRef.current;
+        if (shouldApplyPulledState(currentLocal, remote)) {
+          lastSyncedSignatureRef.current = getContentSyncSignature(remote);
+          setState(remote);
+          const res = saveDormBoardState(remote);
+          setStorageStats(res.stats);
+          setStorageError(res.ok ? null : res.error ?? null);
+          const updated: CloudSyncConfig = {
+            ...cfg,
+            lastSyncedAt: new Date().toISOString(),
+          };
+          saveCloudSyncConfig(updated);
+          setCloudConfig(updated);
+          showToast("Synced latest notes from your cloud storage.", "info");
+        }
+      } catch {
+        // Ignore silent auto-pull errors (e.g., offline or empty remote key)
+      }
+    };
+
+    if (initialCloudConfig && initialCloudConfig.autoPullOnOpen !== false) {
+      void runSilentAutoPull(initialCloudConfig);
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      const activeCfg = cloudConfigRef.current;
+      if (!activeCfg || activeCfg.autoPullOnOpen === false) return;
+      if (Date.now() - lastAutoPullAtRef.current < AUTO_PULL_THROTTLE_MS) {
+        return;
+      }
+      void runSilentAutoPull(activeCfg);
+    };
 
     const onHashChange = () => inspectHash();
     const onStorage = (event: StorageEvent) => {
@@ -170,9 +216,11 @@ export function useDormBoard() {
 
     window.addEventListener("hashchange", onHashChange);
     window.addEventListener("storage", onStorage);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("hashchange", onHashChange);
       window.removeEventListener("storage", onStorage);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [showToast]);
 

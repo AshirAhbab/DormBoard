@@ -1,4 +1,4 @@
-import { migrateToLatestState } from "@/lib/migrations";
+import { isUntouchedEmptyWorkspace, migrateToLatestState } from "@/lib/migrations";
 import type { DormBoardStateV1 } from "@/types/dormboard";
 
 export type CloudProviderId = "upstash" | "supabase" | "jsonbin" | "custom";
@@ -10,7 +10,29 @@ export interface CloudSyncConfig {
   resourceId: string;
   customHeaderName?: string;
   autoSync: boolean;
+  autoPullOnOpen?: boolean;
   lastSyncedAt?: string;
+}
+
+export function getContentSyncSignature(state: DormBoardStateV1): string {
+  return JSON.stringify({ boards: state.boards, notes: state.notes });
+}
+
+export function shouldApplyPulledState(
+  local: DormBoardStateV1,
+  remote: DormBoardStateV1
+): boolean {
+  if (getContentSyncSignature(local) === getContentSyncSignature(remote)) {
+    return false;
+  }
+  if (isUntouchedEmptyWorkspace(local)) {
+    return (
+      remote.notes.length > 0 ||
+      remote.boards.length > 1 ||
+      remote.boards[0]?.name !== "Main Board"
+    );
+  }
+  return remote.lastModified > local.lastModified;
 }
 
 export const CLOUD_CONFIG_STORAGE_KEY = "dormboard:cloud:v1";
@@ -29,6 +51,7 @@ export function loadCloudSyncConfig(): CloudSyncConfig | null {
       resourceId: parsed.resourceId ?? "",
       customHeaderName: parsed.customHeaderName ?? "Authorization",
       autoSync: Boolean(parsed.autoSync),
+      autoPullOnOpen: parsed.autoPullOnOpen !== false,
       lastSyncedAt: parsed.lastSyncedAt,
     };
   } catch {

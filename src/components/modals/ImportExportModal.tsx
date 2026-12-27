@@ -177,6 +177,9 @@ export function ImportExportModal({
   );
   const [apiKey, setApiKey] = useState(cloudConfig?.apiKey ?? "");
   const [autoSync, setAutoSync] = useState(cloudConfig?.autoSync ?? true);
+  const [autoPullOnOpen, setAutoPullOnOpen] = useState(
+    cloudConfig?.autoPullOnOpen ?? true
+  );
   const [showKey, setShowKey] = useState(false);
   const [localCloudError, setLocalCloudError] = useState<string | null>(null);
   const [connectionStatusText, setConnectionStatusText] = useState<
@@ -240,6 +243,7 @@ export function ImportExportModal({
     customHeaderName:
       provider === "custom" ? resourceId.trim() || "Authorization" : undefined,
     autoSync,
+    autoPullOnOpen,
     lastSyncedAt: cloudConfig?.lastSyncedAt,
   });
 
@@ -642,7 +646,7 @@ export function ImportExportModal({
 
               <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#FAF7F2]/60 px-3 py-2 cursor-pointer">
                 <span className="text-xs font-medium text-slate-800">
-                  Auto-sync to this API after edits
+                  Auto-sync to this API after edits (POST)
                 </span>
                 <input
                   type="checkbox"
@@ -652,6 +656,27 @@ export function ImportExportModal({
                     setAutoSync(checked);
                     if (cloudConfig) {
                       onSaveCloudConfig({ ...buildDraftConfig(), autoSync: checked });
+                    }
+                  }}
+                  className="h-4 w-4 accent-teal-700"
+                />
+              </label>
+
+              <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#FAF7F2]/60 px-3 py-2 cursor-pointer">
+                <span className="text-xs font-medium text-slate-800">
+                  Auto-pull latest notes on page open / focus (GET)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={autoPullOnOpen}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setAutoPullOnOpen(checked);
+                    if (cloudConfig) {
+                      onSaveCloudConfig({
+                        ...buildDraftConfig(),
+                        autoPullOnOpen: checked,
+                      });
                     }
                   }}
                   className="h-4 w-4 accent-teal-700"
