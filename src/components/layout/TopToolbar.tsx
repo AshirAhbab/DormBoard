@@ -129,12 +129,26 @@ export function TopToolbar({
 
         {/* Right Controls */}
         <div className="flex items-center gap-2 ml-auto">
-          {/* View mode toggle (Columns vs Corkboard Grid) */}
+          {/* View mode toggle (Corkboard Grid vs Kanban Columns) */}
           <div
             className="inline-flex items-center rounded-xl border border-slate-200 bg-[#FAF7F2] p-0.5"
             role="group"
             aria-label="Board layout"
           >
+            <button
+              type="button"
+              onClick={() => onViewModeChange("grid")}
+              disabled={isReadOnly}
+              title="Corkboard Grid view"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition ${
+                activeBoard.viewMode === "grid"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Board</span>
+            </button>
             <button
               type="button"
               onClick={() => onViewModeChange("columns")}
@@ -148,20 +162,6 @@ export function TopToolbar({
             >
               <Columns3 className="h-3.5 w-3.5" />
               <span className="hidden xl:inline">Columns</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onViewModeChange("grid")}
-              disabled={isReadOnly}
-              title="Corkboard Grid view"
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition ${
-                activeBoard.viewMode === "grid"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Grid</span>
             </button>
           </div>
 

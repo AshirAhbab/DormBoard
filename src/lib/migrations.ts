@@ -57,13 +57,13 @@ function sanitizeColumns(rawColumns: unknown): ColumnItem[] {
 function sanitizeBoard(raw: unknown, idx: number): BoardItem | null {
   if (!isRecord(raw)) return null;
   const now = new Date().toISOString();
-  const rawView = asString(raw.viewMode, "columns") as BoardViewMode;
+  const rawView = asString(raw.viewMode, "grid") as BoardViewMode;
   return {
     id: asString(raw.id, createId("board")),
     name: asString(raw.name, `Board ${idx + 1}`).trim() || `Board ${idx + 1}`,
     icon: asString(raw.icon, "📌") || "📌",
     subtitle: asString(raw.subtitle).trim() || undefined,
-    viewMode: VALID_VIEWS.has(rawView) ? rawView : "columns",
+    viewMode: VALID_VIEWS.has(rawView) ? rawView : "grid",
     columns: sanitizeColumns(raw.columns),
     createdAt: asString(raw.createdAt, now),
     updatedAt: asString(raw.updatedAt, now),

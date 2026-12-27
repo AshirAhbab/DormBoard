@@ -15,7 +15,7 @@ export function createInitialEmptyState(): DormBoardStateV1 {
         name: "Main Board",
         icon: "📌",
         subtitle: "Local Workspace",
-        viewMode: "columns",
+        viewMode: "grid",
         createdAt: now,
         updatedAt: now,
         columns: [

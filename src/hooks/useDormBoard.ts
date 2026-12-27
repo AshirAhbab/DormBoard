@@ -438,7 +438,7 @@ export function useDormBoard() {
         name: input.name.trim() || "New Board",
         icon: input.icon || "📌",
         subtitle: input.subtitle?.trim() || "Local Board",
-        viewMode: input.viewMode ?? "columns",
+        viewMode: input.viewMode ?? "grid",
         columns: cols,
         createdAt: now,
         updatedAt: now,

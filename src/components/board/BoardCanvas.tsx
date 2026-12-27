@@ -72,6 +72,8 @@ export function BoardCanvas({
 }: BoardCanvasProps) {
   const [activeDragNote, setActiveDragNote] = useState<NoteItem | null>(null);
   const isMobile = useMediaQuery("(max-width: 639px)");
+  const isLg = useMediaQuery("(min-width: 1024px)");
+  const isXl = useMediaQuery("(min-width: 1280px)");
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -121,13 +123,51 @@ export function BoardCanvas({
     filters.colors.length > 0 ||
     filters.tags.length > 0;
 
-  // Responsive grid sizing driven by zoom without breaking DnD pointer offsets
-  const gridColsClass =
+  // Masonry column count driven by viewport & zoom without leaving row-height gaps
+  const masonryColCount =
     zoom <= 0.85
-      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5"
+      ? isXl
+        ? 5
+        : isLg
+        ? 4
+        : 2
       : zoom >= 1.15
-      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-      : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+      ? isLg
+        ? 3
+        : 2
+      : isXl
+      ? 4
+      : isLg
+      ? 3
+      : 2;
+
+  const masonryBuckets = Array.from(
+    { length: masonryColCount },
+    () => [] as NoteItem[]
+  );
+  const masonryHeights = new Array<number>(masonryColCount).fill(0);
+
+  for (const note of notes) {
+    let minIdx = 0;
+    for (let i = 1; i < masonryColCount; i += 1) {
+      if (masonryHeights[i] < masonryHeights[minIdx]) {
+        minIdx = i;
+      }
+    }
+    masonryBuckets[minIdx].push(note);
+    const estWeight =
+      4 +
+      (note.body ? Math.ceil(note.body.length / 42) : 0) +
+      note.checklist.length * 1.4;
+    masonryHeights[minIdx] += estWeight;
+  }
+
+  let quickNoteColIdx = 0;
+  for (let i = 1; i < masonryColCount; i += 1) {
+    if (masonryHeights[i] < masonryHeights[quickNoteColIdx]) {
+      quickNoteColIdx = i;
+    }
+  }
 
   return (
     <main className="relative flex-1 overflow-y-auto corkboard-surface p-3 sm:p-5 lg:p-6 pb-24 sm:pb-16">
@@ -246,42 +286,51 @@ export function BoardCanvas({
               })}
             </div>
           ) : (
-            /* Desktop Corkboard Pin-Grid View */
+            /* Desktop/Tablet Masonry Corkboard View (zero vertical row-height gaps) */
             <SortableContext
               items={notes.map((n) => n.id)}
               strategy={rectSortingStrategy}
             >
-              <div className={`grid gap-5 items-start ${gridColsClass}`}>
-                {notes.map((note) => (
-                  <StickyNoteCard
-                    key={note.id}
-                    note={note}
-                    columns={sortedColumns}
-                    showColumnBadge
-                    zoom={zoom}
-                    isReadOnly={isReadOnly}
-                    onToggleChecklist={onToggleChecklist}
-                    onSetChecklistIndent={onSetChecklistIndent}
-                    onToggleStar={onToggleStar}
-                    onChangeColor={onChangeColor}
-                    onEdit={onEditNote}
-                    onMoveToColumn={(id, colId) => onMoveNote(id, colId)}
-                    onArchive={onArchive}
-                    onTrash={onTrash}
-                  />
-                ))}
+              <div
+                className="grid gap-4 items-start"
+                style={{
+                  gridTemplateColumns: `repeat(${masonryColCount}, minmax(0, 1fr))`,
+                }}
+              >
+                {masonryBuckets.map((colNotes, colIdx) => (
+                  <div key={colIdx} className="flex flex-col gap-4 min-w-0">
+                    {colNotes.map((note) => (
+                      <StickyNoteCard
+                        key={note.id}
+                        note={note}
+                        columns={sortedColumns}
+                        showColumnBadge
+                        zoom={zoom}
+                        isReadOnly={isReadOnly}
+                        onToggleChecklist={onToggleChecklist}
+                        onSetChecklistIndent={onSetChecklistIndent}
+                        onToggleStar={onToggleStar}
+                        onChangeColor={onChangeColor}
+                        onEdit={onEditNote}
+                        onMoveToColumn={(id, colId) => onMoveNote(id, colId)}
+                        onArchive={onArchive}
+                        onTrash={onTrash}
+                      />
+                    ))}
 
-                {/* + Quick Note Dashed Card */}
-                {!isReadOnly && (
-                  <button
-                    type="button"
-                    onClick={() => onQuickAdd()}
-                    className="flex min-h-[190px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-amber-950/25 bg-[#FAF7F2]/45 p-6 text-sm font-semibold text-amber-950/80 hover:bg-[#FAF7F2]/75 hover:border-teal-700 hover:text-teal-900 active:scale-[0.99] transition"
-                  >
-                    <Plus className="h-5 w-5" />
-                    Quick Note
-                  </button>
-                )}
+                    {/* + Quick Note Dashed Card placed in the shortest column */}
+                    {!isReadOnly && colIdx === quickNoteColIdx && (
+                      <button
+                        type="button"
+                        onClick={() => onQuickAdd()}
+                        className="flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-amber-950/25 bg-[#FAF7F2]/45 p-5 text-sm font-semibold text-amber-950/80 hover:bg-[#FAF7F2]/75 hover:border-teal-700 hover:text-teal-900 active:scale-[0.99] transition"
+                      >
+                        <Plus className="h-5 w-5" />
+                        Quick Note
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             </SortableContext>
           )}
